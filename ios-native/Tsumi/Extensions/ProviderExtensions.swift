@@ -409,6 +409,45 @@ enum NuvioSupport {
     return out
   }
 
+  /// Orders of the providers list in the settings (`sort` of shownNuvioScrapers).
+  enum ListSort: String, CaseIterable, Identifiable {
+    case repository, name, on
+
+    var id: String { rawValue }
+
+    var label: String {
+      switch self {
+      case .repository: return "Repository order"
+      case .name: return "Name (A to Z)"
+      case .on: return "Turned on first"
+      }
+    }
+  }
+
+  /// Words of what a provider plays that a search of the settings list matches whole.
+  static let typeWords: [String: [String]] = ["movie": ["movie", "movies", "film", "films"], "tv": ["show", "shows", "tv", "series"]]
+
+  /// shownNuvioScrapers: the providers shown in the settings list. Every word of the search in the name or id, or
+  /// naming a language or what it plays whole ("fr", "hin", "movies", "shows"); sorted by name, turned on first (else
+  /// the repository's order), or in the repository's order.
+  static func shownScrapers(_ scrapers: [NuvioScraper], query: String, sort: ListSort, disabled: Set<String>) -> [NuvioScraper] {
+    let words = query.lowercased().split { $0.isWhitespace || $0 == "," }.map(String.init)
+    let shown = scrapers.filter { scraper in
+      let name = (scraper.name + " " + scraper.id).lowercased()
+      let languages = (scraper.contentLanguage ?? []).map { $0.lowercased() }
+      let types = scraper.supportedTypes.flatMap { typeWords[normalizeType($0)] ?? [] }
+      return words.allSatisfy { word in name.contains(word) || languages.contains(word) || types.contains(word) }
+    }
+    switch sort {
+    case .repository:
+      return shown
+    case .name:
+      return shown.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    case .on:
+      return shown.filter { !disabled.contains($0.id) } + shown.filter { disabled.contains($0.id) }
+    }
+  }
+
   /// nuvioScrapersFor: providers asked for a movie / tv title, minus the ones turned off.
   static func scrapers(for type: String, in scrapers: [NuvioScraper], disabled: [String]) -> [NuvioScraper] {
     let wanted = normalizeType(type)

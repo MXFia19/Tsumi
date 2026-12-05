@@ -500,9 +500,16 @@ final class ExtensionManager {
 
   /// setScraperEnabled(key, scraperId, enabled): a provider of a Nuvio repository turned on or off for playback.
   func setScraperEnabled(_ key: String, scraperId: String, enabled: Bool) {
+    setScrapersEnabled(key, scraperIds: [scraperId], enabled: enabled)
+  }
+
+  /// setScrapersEnabled(key, scraperIds, enabled): several providers turned on or off at once (the ones the settings
+  /// list shows).
+  func setScrapersEnabled(_ key: String, scraperIds: [String], enabled: Bool) {
     guard let config = installedExtension(key) else { return }
-    var disabled = config.disabledScrapers.filter { $0 != scraperId }
-    if !enabled { disabled.append(scraperId) }
+    let ids = Set(scraperIds)
+    var disabled = config.disabledScrapers.filter { !ids.contains($0) }
+    if !enabled { disabled.append(contentsOf: scraperIds) }
     setDisabledScrapers(key, disabled)
   }
 

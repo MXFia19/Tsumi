@@ -256,6 +256,29 @@ export function nuvioScrapersFor (scrapers, type, disabled = []) {
   return (Array.isArray(scrapers) ? scrapers : []).filter(scraper => !off.has(scraper.id) && scraper.supportedTypes.some(value => normalizeNuvioType(value) === wanted))
 }
 
+/** Words of what a provider plays that a search of its settings list matches whole. */
+const NUVIO_TYPE_WORDS = { movie: ['movie', 'movies', 'film', 'films'], tv: ['show', 'shows', 'tv', 'series'] }
+
+/**
+ * Providers of a Nuvio repository shown in its settings list: every word of the search in the name or id, or naming
+ * a language or what it plays whole ("fr", "hin", "movies", "shows"); sorted by name ("name"), turned on first
+ * ("on", else the repository's order), or in the repository's order.
+ */
+export function shownNuvioScrapers (scrapers, query = '', sort = 'repository', disabled = []) {
+  const off = new Set(Array.isArray(disabled) ? disabled : [])
+  const words = String(query || '').toLowerCase().split(/[\s,]+/).filter(Boolean)
+  const matches = (scraper) => {
+    const name = `${scraper.name || ''} ${scraper.id || ''}`.toLowerCase()
+    const languages = (Array.isArray(scraper.contentLanguage) ? scraper.contentLanguage : []).map(language => String(language).toLowerCase())
+    const types = (Array.isArray(scraper.supportedTypes) ? scraper.supportedTypes : []).flatMap(type => NUVIO_TYPE_WORDS[normalizeNuvioType(type)] || [])
+    return words.every(word => name.includes(word) || languages.includes(word) || types.includes(word))
+  }
+  const shown = (Array.isArray(scrapers) ? scrapers : []).filter(matches)
+  if (sort === 'name') return shown.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }))
+  if (sort === 'on') return [...shown.filter(scraper => !off.has(scraper.id)), ...shown.filter(scraper => off.has(scraper.id))]
+  return shown
+}
+
 /** Media type a provider gets: "series" when it declares that type (Nuvio's own rule), else movie / tv. */
 export function nuvioMediaType (scraper, type, season, episode) {
   if (type === 'tv' && season != null && episode != null && scraper.supportedTypes.some(value => String(value).toLowerCase() === 'series')) return 'series'

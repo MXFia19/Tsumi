@@ -6,7 +6,7 @@ import {
   seanimeMedia, seanimeQueries, seanimeYear, seanimeResults, seanimeEpisodes, qualityRank, pickProviderSubtitle,
   seanimeStreams, applyStoreChanges, isNuvioManifest, nuvioManifestUrl, nuvioCodeUrl, normalizeNuvioType, nuvioScrapers,
   normalizeNuvioManifest, nuvioScrapersFor, nuvioMediaType, nuvioStreamTitle, nuvioStreams, eachLimited, DESKTOP_PLATFORMS,
-  aniZipMediaIds
+  aniZipMediaIds, shownNuvioScrapers
 } from './providerutils.js'
 
 let passed = 0
@@ -188,6 +188,35 @@ await test('Nuvio streams: titles, http(s) only, each link once, subtitles in th
   ])
   assert.equal(result.subtitles, 'https://s/en.vtt')
   assert.equal(nuvioStreams(answers, () => null).subtitles, null)
+})
+
+await test('Nuvio providers list: search by name / id / whole language or type, sort by name or turned on first', () => {
+  const scrapers = [
+    { id: 'uhdmovies', name: 'UHDMovies', supportedTypes: ['movie', 'tv'], contentLanguage: ['en'] },
+    { id: 'mallumv', name: 'MalluMV', supportedTypes: ['movie'], contentLanguage: ['ta', 'te', 'hi', 'ml', 'kn'] },
+    { id: 'dvdplay', name: 'DVDPlay', supportedTypes: ['movie', 'series'], contentLanguage: ['mal', 'tam', 'hin'] },
+    { id: '4khdhub', name: '4KHDHub', supportedTypes: ['movie', 'tv'], contentLanguage: ['en'] },
+    { id: 'frembed', name: 'Frembed', supportedTypes: ['tv'] }
+  ]
+  const ids = (list) => list.map(scraper => scraper.id)
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers)), ['uhdmovies', 'mallumv', 'dvdplay', '4khdhub', 'frembed'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, '  ')), ids(scrapers))
+  // Name or id, any case.
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'hd')), ['uhdmovies', '4khdhub'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'MALLU')), ['mallumv'])
+  // Languages and types only whole: "hi" is MalluMV's language, not a part of DVDPlay's "hin".
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'hi')), ['mallumv'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'hin')), ['dvdplay'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'shows')), ['uhdmovies', 'dvdplay', '4khdhub', 'frembed'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'movies en')), ['uhdmovies', '4khdhub'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, 'en, shows')), ['uhdmovies', '4khdhub'])
+  assert.deepEqual(shownNuvioScrapers(scrapers, 'nothing'), [])
+  // Sorts, the list given left as it is.
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, '', 'name')), ['4khdhub', 'dvdplay', 'frembed', 'mallumv', 'uhdmovies'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, '', 'on', ['uhdmovies', 'dvdplay'])), ['mallumv', '4khdhub', 'frembed', 'uhdmovies', 'dvdplay'])
+  assert.deepEqual(ids(shownNuvioScrapers(scrapers, '', 'repository', ['uhdmovies'])), ids(scrapers))
+  assert.deepEqual(ids(scrapers), ['uhdmovies', 'mallumv', 'dvdplay', '4khdhub', 'frembed'])
+  assert.deepEqual(shownNuvioScrapers(null, 'x'), [])
 })
 
 await test('ani.zip TMDB ids: season and offset of the first episode, every season for a series across seasons', () => {

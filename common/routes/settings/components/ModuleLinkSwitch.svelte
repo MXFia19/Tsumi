@@ -15,3 +15,12 @@
   </div>
   <div class='text-muted font-scale-12 mt-5'>Off: results of this module open as they are, with its own episodes and no list tracking. For modules that are not anime, shows or movies.</div>
 </div>
+
+<style>
+  /* As wide as its text, and growing to the right on hover (a full-width row grew past the card's left edge). */
+  .custom-switch {
+    width: fit-content;
+    max-width: 100%;
+    transform-origin: left center;
+  }
+</style>

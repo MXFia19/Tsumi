@@ -389,43 +389,13 @@ struct ExtensionSettingsView: View {
   @ViewBuilder
   private func nuvioProvidersRow(_ ext: InstalledExtension) -> some View {
     if ext.manifest.kind == .nuvio, let scrapers = ext.manifest.nuvioScrapers, !scrapers.isEmpty {
-      let disabled = Set(ext.disabledScrapers)
-      let enabledCount = scrapers.filter { !disabled.contains($0.id) }.count
-      DisclosureGroup {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Every provider turned on is asked at once when you play a title.")
-            .font(.caption)
-            .foregroundStyle(ExtensionPalette.muted)
-            .fixedSize(horizontal: false, vertical: true)
-          ForEach(scrapers, id: \.id) { scraper in
-            Toggle(isOn: Binding(
-              get: { !disabled.contains(scraper.id) },
-              set: { manager.setScraperEnabled(ext.key, scraperId: scraper.id, enabled: $0) }
-            )) {
-              VStack(alignment: .leading, spacing: 2) {
-                Text(scraper.name)
-                  .font(.subheadline)
-                  .foregroundStyle(.white)
-                Text(Self.scraperDetails(scraper))
-                  .font(.caption)
-                  .foregroundStyle(ExtensionPalette.muted)
-              }
-            }
-          }
-        }
-        .padding(.top, 8)
-      } label: {
-        Text("Providers (\(enabledCount) of \(scrapers.count) on)")
-          .font(.subheadline)
-          .foregroundStyle(.white)
-      }
-      .tint(.white)
-      .padding(.top, 10)
+      NuvioProvidersList(ext: ext, scrapers: scrapers)
+        .padding(.top, 10)
     }
   }
 
   /// "Movies, Shows · en, fr": what a Nuvio provider plays, and in which languages.
-  private static func scraperDetails(_ scraper: NuvioScraper) -> String {
+  static func scraperDetails(_ scraper: NuvioScraper) -> String {
     var types: [String] = []
     for type in scraper.supportedTypes {
       let label = type == "movie" ? "Movies" : "Shows"
@@ -742,5 +712,116 @@ struct ExtensionSettingsView: View {
     } else {
       manager.setStar(key)
     }
+  }
+}
+
+/// Providers of a Nuvio repository, each one turned on or off for playback (NuvioProviders.svelte). From `toolsFrom`
+/// providers: a search (name, language, "movies" / "shows"), a sort and "turn all on / off" for the ones shown.
+@MainActor
+struct NuvioProvidersList: View {
+  let ext: InstalledExtension
+  let scrapers: [NuvioScraper]
+
+  @State private var query = ""
+  @State private var sort: NuvioSupport.ListSort = .repository
+
+  static let toolsFrom = 7
+
+  private var manager: ExtensionManager { ExtensionManager.shared }
+
+  var body: some View {
+    let disabled = Set(ext.disabledScrapers)
+    let enabledCount = scrapers.filter { !disabled.contains($0.id) }.count
+    let tools = scrapers.count >= Self.toolsFrom
+    let shown = tools ? NuvioSupport.shownScrapers(scrapers, query: query, sort: sort, disabled: disabled) : scrapers
+    let filtered = shown.count != scrapers.count
+    DisclosureGroup {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Every provider turned on is asked at once when you play a title.")
+          .font(.caption)
+          .foregroundStyle(ExtensionPalette.muted)
+          .fixedSize(horizontal: false, vertical: true)
+        if tools {
+          searchField
+          HStack(spacing: 12) {
+            Menu {
+              Picker("Sort", selection: $sort) {
+                ForEach(NuvioSupport.ListSort.allCases) { option in
+                  Text(option.label).tag(option)
+                }
+              }
+            } label: {
+              Label(sort.label, systemImage: "arrow.up.arrow.down")
+                .font(.caption.weight(.semibold))
+            }
+            .accessibilityLabel("Sort providers")
+            Spacer(minLength: 4)
+            Button(filtered ? "Turn shown on" : "Turn all on") {
+              manager.setScrapersEnabled(ext.key, scraperIds: shown.map(\.id), enabled: true)
+            }
+            .disabled(shown.isEmpty)
+            Button(filtered ? "Turn shown off" : "Turn all off") {
+              manager.setScrapersEnabled(ext.key, scraperIds: shown.map(\.id), enabled: false)
+            }
+            .disabled(shown.isEmpty)
+          }
+          .font(.caption.weight(.semibold))
+          .buttonStyle(.borderless)
+        }
+        ForEach(shown, id: \.id) { scraper in
+          Toggle(isOn: Binding(
+            get: { !disabled.contains(scraper.id) },
+            set: { manager.setScraperEnabled(ext.key, scraperId: scraper.id, enabled: $0) }
+          )) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(scraper.name)
+                .font(.subheadline)
+                .foregroundStyle(.white)
+              Text(ExtensionSettingsView.scraperDetails(scraper))
+                .font(.caption)
+                .foregroundStyle(ExtensionPalette.muted)
+            }
+          }
+        }
+        if shown.isEmpty {
+          Text("No provider matches this search.")
+            .font(.subheadline)
+            .foregroundStyle(ExtensionPalette.muted)
+        }
+      }
+      .padding(.top, 8)
+    } label: {
+      Text("Providers (\(enabledCount) of \(scrapers.count) on)")
+        .font(.subheadline)
+        .foregroundStyle(.white)
+    }
+    .tint(.white)
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "magnifyingglass")
+        .font(.subheadline)
+        .foregroundStyle(ExtensionPalette.muted)
+      TextField("Search by name or language", text: $query)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.search)
+        .accessibilityLabel("Search providers")
+      if !query.isEmpty {
+        Button {
+          query = ""
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .foregroundStyle(ExtensionPalette.muted)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear search")
+      }
+    }
+    .padding(.horizontal, 12)
+    .frame(height: 36)
+    .background(ExtensionPalette.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(ExtensionPalette.cardBorder, lineWidth: 1))
   }
 }

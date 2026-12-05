@@ -435,11 +435,18 @@ class ExtensionManager {
 
   /** A provider of a Nuvio repository turned on / off (Settings > Extensions). */
   setScraperEnabled (key, scraperId, enabled) {
+    this.setScrapersEnabled(key, [scraperId], enabled)
+  }
+
+  /** Several providers of a Nuvio repository turned on / off at once (the ones its settings list shows). */
+  setScrapersEnabled (key, scraperIds, enabled) {
     const config = settings.value.extensions?.[key]
-    if (!config) return
+    if (!config || !Array.isArray(scraperIds)) return
     const disabled = new Set(Array.isArray(config.disabledScrapers) ? config.disabledScrapers : [])
-    if (enabled) disabled.delete(scraperId)
-    else disabled.add(scraperId)
+    for (const scraperId of scraperIds) {
+      if (enabled) disabled.delete(scraperId)
+      else disabled.add(scraperId)
+    }
     settings.set({
       ...settings.value,
       extensions: {
@@ -598,6 +605,7 @@ export const manager = {
   toggleExtension: (key, enabled) => extensionManager.toggleExtension(key, enabled),
   setLinkResults: (key, link) => extensionManager.setLinkResults(key, link),
   setScraperEnabled: (key, scraperId, enabled) => extensionManager.setScraperEnabled(key, scraperId, enabled),
+  setScrapersEnabled: (key, scraperIds, enabled) => extensionManager.setScrapersEnabled(key, scraperIds, enabled),
   setDefault: (key) => extensionManager.setDefault(key),
   unsetDefault: () => extensionManager.unsetDefault(),
   setStar: (key) => extensionManager.setStar(key),
