@@ -343,7 +343,7 @@
       </button>
     {:else}
       <div class='w-800 mw-0'>
-        <ErrorCard promise={{ errors: [{ message: ['Nothing To See Here!', 'Settings > Interface > Notifications Settings'] }] }} />
+        <ErrorCard promise={{ errors: [{ message: ['Nothing To See Here!', 'Settings > Notifications'] }] }} />
       </div>
     {/if}
   </div>

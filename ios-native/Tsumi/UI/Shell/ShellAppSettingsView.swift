@@ -3,8 +3,8 @@ import UIKit
 import UserNotifications
 
 // Settings > App (common/routes/settings/tabs/AppTab.svelte): about, query complexity, resets with
-// confirmation (ConfirmButton.svelte), settings import / export / reset, toast levels, app and device info,
-// plus the iOS notification permission. Desktop only parts (exit action, DNS over HTTPS, logging levels, log
+// confirmation (ConfirmButton.svelte), settings import / export / reset, toast levels, app and device info (the iOS
+// notification permission is in Settings > Notifications). Desktop only parts (exit action, DNS over HTTPS, logging levels, log
 // files, devtools, updater) and the changelog are not applicable; new versions are announced by AppUpdateChecker
 // (Settings row and banner).
 
@@ -60,7 +60,6 @@ struct ShellAppSettingsView: View {
       DownloadSettingsSection()
       ShellResetSection(confirming: $confirming, clearingCaches: clearingCaches)
       ShellSettingsManagementSection(confirming: $confirming)
-      ShellNotificationPermissionSection()
       ShellDebugSettingsSection()
     }
     .navigationTitle("App")
@@ -218,7 +217,7 @@ enum ShellSettingsTransfer {
   static let cardsKey = "cards"
   static let autoPictureInPictureKey = "autoPictureInPicture"
   static let extensionsKey = "extensions"
-  /// The Watch Together TURN account (PlayerTab.svelte w2gTurnUsername / w2gTurnCredential) is private: left out of
+  /// The Watch Together TURN account (SocialTab.svelte w2gTurnUsername / w2gTurnCredential) is private: left out of
   /// the export and of "App and Device Info" (pasted in support chats), and kept as it is by an import without it.
   static let privateKeys = ["w2gTurnUsername", "w2gTurnCredential"]
 

@@ -512,7 +512,7 @@ final class DiscordPresence {
 }
 
 extension DiscordPresence.Account {
-  /// Status line of Settings > Discord.
+  /// Status line of the Discord account in Settings > Social.
   var label: String {
     switch self {
     case .notLinked:

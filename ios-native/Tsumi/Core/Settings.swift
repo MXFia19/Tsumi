@@ -11,7 +11,7 @@ struct SettingsValues: Codable, Equatable {
   var volume: Double = 1
   var playerAutoplay = true          // play the next episode when one ends
   var playerPause = true             // pause when the app goes to background
-  var playerAutocomplete = true      // update list progress automatically
+  var playerAutocomplete = true      // update list progress automatically (Settings > Trackers)
   var playerAutocompleteThreshold = 85 // % watched before progress is updated
   var playerSeek = 2.0               // seconds per seek step... (Svelte: 2)
   var playerSkip = false             // skip openings/endings automatically
@@ -63,12 +63,12 @@ struct SettingsValues: Codable, Equatable {
   var dubAnnounce = "none"
   var hentaiAnnounce = "none"        // all | following | none
 
-  // Discord (Settings > Discord, DiscordPresence)
+  // Discord (Settings > Social, DiscordPresence)
   var enableRPC = "full"             // full | limited (no title / episode) | disabled
   var rpcSecondButton = "mal"        // mal | download: second presence button outside Watch Together
   var rpcHideAdult = "title"         // title (generic "Watching something") | hidden (no presence) | off: adult content
 
-  // Sync (Settings > Player > Sync Settings: PlaybackSyncService, TraktService, SimklService, MDBListService)
+  // Sync (Settings > Trackers: PlaybackSyncService, TraktService, SimklService, MDBListService)
   var syncPlaybackPosition = true    // playback position in the note of the AniList / MyAnimeList entry
   var traktScrobble = true           // scrobble shows and movies to Trakt when connected
   var traktScrobbleAnime = false     // also anime, through the ani.zip TVDB / TMDB mappings

@@ -39,24 +39,40 @@
   import { Tabs, TabLabel, Tab } from '@/components/tabs/Tabination.js'
   import { onDestroy } from 'svelte'
   import PlayerTab from '@/routes/settings/tabs/PlayerTab.svelte'
+  import TrackersTab from '@/routes/settings/tabs/TrackersTab.svelte'
   import InterfaceTab from '@/routes/settings/tabs/InterfaceTab.svelte'
+  import NotificationsTab from '@/routes/settings/tabs/NotificationsTab.svelte'
+  import SocialTab from '@/routes/settings/tabs/SocialTab.svelte'
   import AppTab from '@/routes/settings/tabs/AppTab.svelte'
 
   import ExtensionTab from '@/routes/settings/tabs/ExtensionTab.svelte'
   import { status } from '@/modules/networking.js'
   import { modal } from '@/modules/navigation.js'
-  import { AppWindow, Puzzle, User, Play, LayoutDashboard } from 'lucide-svelte'
+  import { AppWindow, Puzzle, User, Play, LayoutDashboard, ListChecks, Bell, Users } from 'lucide-svelte'
   export let statusTransition = false
   export let miniplayerPadding = ''
 
+  // Same order as the <Tab>s below (the Profiles entry opens the profiles modal and has an empty <Tab />).
   const groups = {
     player: {
       name: 'Player',
       icon: Play
     },
+    trackers: {
+      name: 'Trackers',
+      icon: ListChecks
+    },
     interface: {
       name: 'Interface',
       icon: AppWindow
+    },
+    notifications: {
+      name: 'Notifications',
+      icon: Bell
+    },
+    social: {
+      name: 'Social',
+      icon: Users
     },
     extensions: {
       name: 'Extensions',
@@ -125,8 +141,11 @@
                   : 'var(--gray-color-very-dim)'
                 : 'transparent'}
             />
+            <!-- Eight entries don't fit in one row with their names: below lg the row shows the name of the open
+                 tab only (from md), the others show their icon (the name is the tooltip of the label). -->
             <div
-              class='font-size-16 line-height-normal d-none d-sm-block mr-10 text-truncate'
+              class='font-size-16 line-height-normal d-none d-lg-block mr-10 text-truncate'
+              class:d-md-block={isActive}
               style='color: {isActive
                 ? 'currentColor'
                 : 'var(--gray-color-very-dim)'}'
@@ -166,7 +185,34 @@
         <div class='root h-full w-full overflow-y-md-auto p-20 pt-5'>
           <div class='scroll-container'>
             <div class='page pb-100' style={miniplayerPadding}>
+              <TrackersTab bind:settings={$settings} />
+            </div>
+          </div>
+        </div>
+      </Tab>
+      <Tab>
+        <div class='root h-full w-full overflow-y-md-auto p-20 pt-5'>
+          <div class='scroll-container'>
+            <div class='page pb-100' style={miniplayerPadding}>
               <InterfaceTab bind:settings={$settings} />
+            </div>
+          </div>
+        </div>
+      </Tab>
+      <Tab>
+        <div class='root h-full w-full overflow-y-md-auto p-20 pt-5'>
+          <div class='scroll-container'>
+            <div class='page pb-100' style={miniplayerPadding}>
+              <NotificationsTab bind:settings={$settings} />
+            </div>
+          </div>
+        </div>
+      </Tab>
+      <Tab>
+        <div class='root h-full w-full overflow-y-md-auto p-20 pt-5'>
+          <div class='scroll-container'>
+            <div class='page pb-100' style={miniplayerPadding}>
+              <SocialTab bind:settings={$settings} />
             </div>
           </div>
         </div>

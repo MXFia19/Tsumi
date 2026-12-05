@@ -13,7 +13,10 @@ Svelte sources covered (abbreviation used in the tables):
 | SP | `common/routes/settings/SettingsPage.svelte` |
 | SC | `common/routes/settings/components/SettingCard.svelte`, `components/inputs/ClampedNumber.svelte`, `components/inputs/ConfirmButton.svelte`, `components/CustomDropdown.svelte` |
 | PT | `common/routes/settings/tabs/PlayerTab.svelte` |
+| TT | `common/routes/settings/tabs/TrackersTab.svelte` (rows in `PARITY/sync.md`) |
 | IT | `common/routes/settings/tabs/InterfaceTab.svelte` |
+| NT | `common/routes/settings/tabs/NotificationsTab.svelte` |
+| SO | `common/routes/settings/tabs/SocialTab.svelte` |
 | HS | `common/routes/settings/components/HomeSections.svelte` |
 | ET | `common/routes/settings/tabs/ExtensionTab.svelte` (UI ported by the Extensions block) |
 | AT | `common/routes/settings/tabs/AppTab.svelte` |
@@ -38,8 +41,10 @@ Swift code: `ios-native/Tsumi/UI/Shell/` + `ios-native/Tsumi/App/TsumiApp.swift`
 | `ShellToolbar.swift` | `ShellTabStack`, `ShellRouteDestination`, `ShellCatalogsScreen`, `ShellMainToolbar`, `ShellNowPlayingButton`, `ShellCatalogsButton`, `ShellNotificationsButton`, `ShellProfileButton`, `ShellAvatar`, `ShellServiceBadge` |
 | `ShellToasts.swift` | `ShellToastHost`, `ShellToastStack`, `ShellToastCard`, `ShellToastJanitor`, `ShellPathWatcher`, `ShellConnectionMonitor`, `ShellConnectionBanner`, `ShellPalette` |
 | `SettingsView.swift` | `SettingsView`, `ShellSettingsRoute`, `ShellSettingsDestination`, `ShellExtensionsSettingsScreen`, `ShellSettingText`, `ShellSettingCard`, `ShellSettingToggle`, `ShellSettingPicker`, `ShellOption`, `ShellClampedNumberField`, `ShellBind`, `ShellAppInfo`, `ShellSettingsDefaults` |
-| `ShellPlayerSettingsView.swift` | `ShellPlayerSettingsView`, `ShellPlaybackSettingsSection`, `ShellPictureInPictureSection` |
-| `ShellInterfaceSettingsView.swift` | `ShellInterfaceSettingsView`, `ShellInterfaceOptionsSection`, `ShellNotificationSettingsSection`, `ShellReleasesNotifyEditor`, `ShellHomeScreenSettingsSection` |
+| `ShellPlayerSettingsView.swift` | `ShellPlayerSettingsView`, `ShellPlaybackSettingsSection`, `ShellPictureInPictureSection`, `ShellWatchTogetherSettingsSection` (shown in Settings > Social) |
+| `ShellSyncSettingsView.swift` | `ShellTrackersSettingsView`, `ShellSyncSettingsSection`, `ShellTraktSettingsSection`, `ShellSimklSettingsSection`, `ShellMDBListSettingsSection` |
+| `ShellInterfaceSettingsView.swift` | `ShellInterfaceSettingsView`, `ShellNotificationsSettingsView`, `ShellMovieAlertsSection`, `ShellInterfaceOptionsSection`, `ShellNotificationSettingsSection`, `ShellReleasesNotifyEditor`, `ShellHomeScreenSettingsSection` |
+| `ShellSocialSettingsView.swift` | `ShellSocialSettingsView`, `ShellRichPresenceSettingsSection`, `ShellDiscordAccountSection` |
 | `ShellHomeSectionsSettings.swift` | `ShellHomeSectionCatalog`, `ShellHomeSectionsView`, `ShellHomeSectionRow`, `ShellAnimeSectionsView`, `ShellAnimeSectionEditor`, `ShellWesternSectionsView`, `ShellWesternSectionEditor`, `ShellMultiSelectView` |
 | `ShellAppSettingsView.swift` | `ShellAppSettingsView`, `ShellResetAction`, `ShellResetSection`, `ShellSettingsManagementSection`, `ShellNotificationPermissionSection`, `ShellDebugSettingsSection`, `ShellClipboard`, `ShellQueryComplexityRow`, `ShellSettingsTransfer` |
 | `ProfilesView.swift` | `ProfilesView`, `ShellCurrentProfileHeader`, `ShellOtherProfilesList`, `ShellOtherProfileRow`, `ShellProfileActions`, `ShellLoginBox`, `ShellProfileBoxButton`, `ShellPasteTokenField`, `ShellWebLoginSheet`, `ShellWebLoginView`, `ShellWebLoginCoordinator` |
@@ -137,7 +142,7 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 
 | # | Svelte feature | Source | Swift | Status |
 |---|---|---|---|---|
-| 5.1 | Groups Player / Interface / Extensions / Profiles / App with icons (Play, AppWindow, Puzzle, User, LayoutDashboard) | SP 47-71 | `SettingsView` rows (`play.fill`, `macwindow`, `puzzlepiece.extension`, `person`, `square.grid.2x2`) | done |
+| 5.1 | Groups Player / Trackers / Interface / Notifications / Social / Extensions / Profiles / App with icons (Play, ListChecks, AppWindow, Bell, Users, Puzzle, User, LayoutDashboard) | SP `groups` | `SettingsView` rows (`play.fill`, `checklist`, `macwindow`, `bell`, `person.2`, `puzzlepiece.extension`, `person`, `square.grid.2x2`), then the iOS Widgets row | done (2026-12-05 reorganization) |
 | 5.2 | "Profiles" group opens the profiles modal (`action`) | SP 61-65 | Row button → `AppRouter.showProfiles` | done |
 | 5.3 | "Restart may be required for some settings to take effect." / "If you don't know what settings do what, use defaults." | SP 132-137 | Footer section of `SettingsView` | done |
 | 5.4 | Version line `v<version> <platform> <arch> <session>` | SP 138-143 | `ShellAppInfo.versionLine` (`v<CFBundleShortVersionString> iOS <system version> (<build>)`) | done |
@@ -151,9 +156,13 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 
 ## 6. Settings > Player (PT)
 
+Since 2026-12-05, auto-complete (6.9, 6.10) is in Settings > Trackers (TT, `ShellSyncSettingsSection`) and the
+Watch Together settings are in Settings > Social (SO, `ShellWatchTogetherSettingsSection`). Line numbers refer to
+the file before that change.
+
 | # | Svelte feature | Source | Swift | Status |
 |---|---|---|---|---|
-| 6.1 | Headings "Player Settings" / "Subtitle Settings" / "Language Settings" / "Playback Settings" | PT | Form sections "Language Settings", "Playback Settings" | done |
+| 6.1 | Headings "Subtitle Settings" / "Language Settings" / "Playback Settings" / "External Player Settings" | PT | Form sections "Language Settings", "Playback Settings", "Picture in Picture" | done |
 | 6.2 | Default Subtitle Font (local fonts, remove) | PT 39-48 | — | n.a. (no libass renderer, player 7.19) |
 | 6.3 | Find Missing Subtitle Fonts | PT 49-54 | — | n.a. (same) |
 | 6.4 | Fast Subtitle Rendering | PT 56-61 | — | n.a. (same) |
@@ -162,8 +171,8 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 6.6b | Automatic Online Subtitles | PT Language Settings | toggle → `onlineSubtitlesAuto` | done |
 | 6.7 | Autoplay Next Episode | PT 104-109 | toggle → `playerAutoplay` | done |
 | 6.8 | Pause On Lost Focus | PT 110-115 | toggle → `playerPause` | done |
-| 6.9 | Auto-Complete Episodes | PT 116-121 | toggle → `playerAutocomplete` | done |
-| 6.10 | Auto-Complete Threshold (1-100 %, only when auto-complete is on) | PT 122-131 | `ShellClampedNumberField` → `playerAutocompleteThreshold` | done |
+| 6.9 | Auto-Complete Episodes (Settings > Trackers) | TT "AniList & MyAnimeList" | toggle → `playerAutocomplete` | done |
+| 6.10 | Auto-Complete Threshold (1-100 %, only when auto-complete is on; Settings > Trackers) | TT "AniList & MyAnimeList" | `ShellClampedNumberField` → `playerAutocompleteThreshold` | done |
 | 6.11 | Deband Video | PT 132-137 | — | n.a. (AVPlayer, player 1.15) |
 | 6.12 | Seek Duration (0.2-360 s, step 0.1) | PT 138-145 | `ShellClampedNumberField` → `playerSeek` | done |
 | 6.13 | Chapter Source Preference (Embedded / Aniskip) | — | — | removed on both apps (automatic: file chapters, AniSkip, TheIntroDB) |
@@ -171,11 +180,16 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 6.15 | Enable External Player / External Video Player executable | PT 159-178 | — | n.a. (desktop / Android; the player offers VLC / Infuse from its menu) |
 | 6.16 | (iOS) Auto Picture in Picture | player 8.7 | toggle → `PlayerPreferences.autoPictureInPicture` | done (iOS addition) |
 
-## 7. Settings > Interface (IT)
+## 7. Settings > Interface (IT), Notifications (NT), Social (SO)
+
+Since 2026-12-05, the notification rows (7.14-7.19, plus the movie release alerts) are in Settings > Notifications
+(NT, `ShellNotificationsSettingsView`, which also shows the iOS notification permission of 9.17) and the Discord
+rows (7.1) in Settings > Social (SO, `ShellSocialSettingsView`). Interface keeps the options, spoilers, home screen
+and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab.svelte before that change.
 
 | # | Svelte feature | Source | Swift | Status |
 |---|---|---|---|---|
-| 7.1 | Discord Rich Presence (`enableRPC`, `rpcSecondButton`) | IT 20-29 | Settings > Discord (`ShellDiscordSettingsView`): the two pickers plus the Discord account (Link / Cancel / Reconnect / Unlink, status) | done (2026-11-15; the iOS presence needs a linked Discord account) |
+| 7.1 | Discord Rich Presence (`enableRPC`, `rpcSecondButton`, `rpcHideAdult`) | SO "Rich Presence Settings" | Settings > Social (`ShellSocialSettingsView`): Watch Together, the pickers plus the Discord account (Link / Cancel / Reconnect / Unlink, status) | done (2026-11-15; the iOS presence needs a linked Discord account) |
 | 7.2 | Scale (UI scale slider + reset) | IT 33-42 | "Scale" picker (50-200 %) → `uiScale`, applied by `TsumiAppearance` as a Dynamic Type size on the root (100 % keeps the iOS text size) | done (discrete steps; only Dynamic Type text and controls scale) |
 | 7.3 | CSS Variables + Open Devtools | IT 43-48 | "Accent Color" (`ColorPicker`, Reset) → `accentColor`, applied as `.tint` on the root | partial (accent colour only; no free-form variables or devtools) |
 | 7.4 | Expandable Sidebar | IT 49-54 | — | n.a. (no sidebar) |
@@ -239,7 +253,7 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 9.14 | App and Device Info → Copy To Clipboard | AT 176-178, 74-87 | `ShellDebugSettingsSection.copyDeviceInfo` (version, build, platform, system, model, settings) | done |
 | 9.15 | Log Output (Export Logs / Reset Logs + toasts) | AT 179-187, 18-41 | — | n.a. (desktop log file) |
 | 9.16 | Open UI Devtools | AT 188-192 | — | n.a. |
-| 9.17 | (iOS) notification permission state, Allow / Open Settings | — | `ShellNotificationPermissionSection` | done (iOS addition) |
+| 9.17 | (iOS) notification permission state, Allow / Open Settings | — | `ShellNotificationPermissionSection`, first section of Settings > Notifications | done (iOS addition) |
 | 9.18 | Changelog tab (last 5 releases, current version) | CT, Changelog.svelte | — | n.a. (L58: the repository is private, so the GitHub releases API has no public feed to show) |
 | 9.19 | Update modal (changelog of the update, Update Now / What's New, notifications, periodic checks) | UM | — | n.a. (no updater; feed gone) |
 
@@ -283,7 +297,7 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 12.2 | Search input "Filter notifications by their titles", hidden without notifications | NM 192-202 | `searchField` (only when there are notifications) | done |
 | 12.3 | 500 ms debounced filter (matchPhrase title + matchKeys media titles / synonyms) | NM 165-173 | `applySearch` (500 ms) → `AppNotificationsService.filtered` | done (fuzzy matching approximated by the services, 10.15) |
 | 12.4 | "found no results" ErrorCard ("Ooops!" / "No results found.") | NM 204-206, ErrorCard | `ShellErrorCard(["No results found."])` | done |
-| 12.5 | Empty state ErrorCard "Nothing To See Here!" / "Settings > Interface > Notifications Settings" | NM 287-290 | `ShellErrorCard` | done |
+| 12.5 | Empty state ErrorCard "Nothing To See Here!" / "Settings > Notifications" | NM 287-290 | `ShellErrorCard` | done |
 | 12.6 | Media of each notification (cache.requestMedia) | NM 209 | `ShellNotificationRow.task` → `ShellNotificationMedia.resolve` (MediaStore, batched AniList request) | done |
 | 12.7 | Status flags: announcement, delayed, repeating, notWatching, behind, completed | NM 210-215 | `ShellNotificationState` (same formulas) | done |
 | 12.8 | Left border color by status (current, repeating, completed, behind / delayed, announcement, not watching) with the CSS precedence | NM CSS | `ShellNotificationState.borderColor` | done |

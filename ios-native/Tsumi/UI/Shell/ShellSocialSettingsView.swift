@@ -1,16 +1,18 @@
 import SwiftUI
 
-// Settings > Discord: "Rich Presence Settings" of InterfaceTab.svelte (enableRPC, rpcSecondButton) plus the
-// Discord account the presence goes through on iOS (Discord Social SDK, Discord/DiscordPresence.swift).
+// Settings > Social (common/routes/settings/tabs/SocialTab.svelte): Watch Together (ShellWatchTogetherSettingsSection,
+// ShellPlayerSettingsView.swift), the "Rich Presence Settings" (enableRPC, rpcSecondButton) and the Discord account the
+// presence goes through on iOS (Discord Social SDK, Discord/DiscordPresence.swift).
 
 @MainActor
-struct ShellDiscordSettingsView: View {
+struct ShellSocialSettingsView: View {
   var body: some View {
     Form {
+      ShellWatchTogetherSettingsSection()
       ShellRichPresenceSettingsSection()
       ShellDiscordAccountSection()
     }
-    .navigationTitle("Discord")
+    .navigationTitle("Social")
   }
 }
 

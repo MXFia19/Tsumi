@@ -25,7 +25,7 @@ struct NotificationsView: View {
             searchField
           }
           if !hasAny {
-            ShellErrorCard(lines: ["Nothing To See Here!", "Settings > Interface > Notifications Settings"])
+            ShellErrorCard(lines: ["Nothing To See Here!", "Settings > Notifications"])
           } else if shown.isEmpty {
             ShellErrorCard(lines: ["No results found."])
           }

@@ -1,10 +1,12 @@
 import SwiftUI
 import UserNotifications
 
-// Settings > Interface (common/routes/settings/tabs/InterfaceTab.svelte): interface options, notification
-// settings and home screen settings. UI Scale maps to a Dynamic Type size and the CSS variables are reduced to
-// an accent colour (App/TsumiApp.swift). The Discord rich presence settings are in Settings > Discord
-// (ShellDiscordSettingsView); desktop only options (expandable sidebar, ANGLE backend) have no iOS equivalent.
+// Settings > Interface (common/routes/settings/tabs/InterfaceTab.svelte): interface options, spoilers and home screen
+// settings. UI Scale maps to a Dynamic Type size and the CSS variables are reduced to an accent colour
+// (App/TsumiApp.swift). Desktop only options (expandable sidebar, ANGLE backend) have no iOS equivalent.
+// Settings > Notifications (common/routes/settings/tabs/NotificationsTab.svelte): the iOS permission, the notification
+// settings and the movie release alerts. The Discord rich presence settings are in Settings > Social
+// (ShellSocialSettingsView).
 
 @MainActor
 struct ShellInterfaceSettingsView: View {
@@ -12,11 +14,21 @@ struct ShellInterfaceSettingsView: View {
     Form {
       ShellInterfaceOptionsSection()
       ShellSpoilerSettingsSection()
-      ShellNotificationSettingsSection()
-      ShellMovieAlertsSection()
       ShellHomeScreenSettingsSection()
     }
     .navigationTitle("Interface")
+  }
+}
+
+@MainActor
+struct ShellNotificationsSettingsView: View {
+  var body: some View {
+    Form {
+      ShellNotificationPermissionSection()
+      ShellNotificationSettingsSection()
+      ShellMovieAlertsSection()
+    }
+    .navigationTitle("Notifications")
   }
 }
 
@@ -203,7 +215,7 @@ struct ShellInterfaceOptionsSection: View {
   }
 }
 
-/// "Notification Settings" group.
+/// "Notification Settings", "Announcements" and "Releases" groups of NotificationsTab.svelte.
 @MainActor
 struct ShellNotificationSettingsSection: View {
   static let announceOptions = [ShellOption("all", "All"), ShellOption("following", "Following"), ShellOption("none", "None")]
@@ -211,43 +223,63 @@ struct ShellNotificationSettingsSection: View {
   var body: some View {
     let values = AppSettings.shared.values
     let aniListAuth = ProfilesService.shared.isAniList
-    return Section {
-      ShellSettingToggle(
-        title: "System Notifications",
-        description: "Allows custom system notifications to be sent, with this disabled you will still get in-app notifications. If you enable system notifications and have MULTIPLE Notification Feeds specified, such as Releases and Anilist you WILL be spammed with multiple notifications. Consider choosing a single feed based on your needs.",
-        isOn: systemNotifyBinding
-      )
-      if aniListAuth {
-        ShellSettingPicker(
-          title: "AniList Notifications",
-          description: "Get notifications from your AniList account, showing when episodes have aired and any new anime titles you are following have been added to the database. Limited will only get important notifications like when a new season is announced.",
-          options: [ShellOption("all", "All"), ShellOption("limited", "Limited"), ShellOption("none", "None")],
-          selection: ShellBind.value(\.aniNotify)
-        )
+    return Group {
+      Section {
+        feedRows(aniListAuth: aniListAuth)
+      } header: {
+        Text("Notification Settings")
       }
-      ShellSettingPicker(
-        title: "Sub Announcements",
-        description: Self.announceDescription("Sub"),
-        options: Self.announceOptions,
-        selection: ShellBind.value(\.subAnnounce)
-      )
-      ShellSettingPicker(
-        title: "Dub Announcements",
-        description: Self.announceDescription("Dub"),
-        options: Self.announceOptions,
-        selection: ShellBind.value(\.dubAnnounce)
-      )
-      if values.adult == "hentai" {
-        ShellSettingPicker(
-          title: "Hentai Announcements",
-          description: Self.announceDescription("Hentai"),
-          options: Self.announceOptions,
-          selection: ShellBind.value(\.hentaiAnnounce)
-        )
+      Section {
+        announcementRows(hentai: values.adult == "hentai")
+      } header: {
+        Text("Announcements")
       }
-      ShellReleasesNotifyEditor()
-    } header: {
-      Text("Notification Settings")
+      Section {
+        ShellReleasesNotifyEditor()
+      } header: {
+        Text("Releases")
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func feedRows(aniListAuth: Bool) -> some View {
+    ShellSettingToggle(
+      title: "System Notifications",
+      description: "Allows custom system notifications to be sent, with this disabled you will still get in-app notifications. If you enable system notifications and have MULTIPLE Notification Feeds specified, such as Releases and Anilist you WILL be spammed with multiple notifications. Consider choosing a single feed based on your needs.",
+      isOn: systemNotifyBinding
+    )
+    if aniListAuth {
+      ShellSettingPicker(
+        title: "AniList Notifications",
+        description: "Get notifications from your AniList account, showing when episodes have aired and any new anime titles you are following have been added to the database. Limited will only get important notifications like when a new season is announced.",
+        options: [ShellOption("all", "All"), ShellOption("limited", "Limited"), ShellOption("none", "None")],
+        selection: ShellBind.value(\.aniNotify)
+      )
+    }
+  }
+
+  @ViewBuilder
+  private func announcementRows(hentai: Bool) -> some View {
+    ShellSettingPicker(
+      title: "Sub Announcements",
+      description: Self.announceDescription("Sub"),
+      options: Self.announceOptions,
+      selection: ShellBind.value(\.subAnnounce)
+    )
+    ShellSettingPicker(
+      title: "Dub Announcements",
+      description: Self.announceDescription("Dub"),
+      options: Self.announceOptions,
+      selection: ShellBind.value(\.dubAnnounce)
+    )
+    if hentai {
+      ShellSettingPicker(
+        title: "Hentai Announcements",
+        description: Self.announceDescription("Hentai"),
+        options: Self.announceOptions,
+        selection: ShellBind.value(\.hentaiAnnounce)
+      )
     }
   }
 

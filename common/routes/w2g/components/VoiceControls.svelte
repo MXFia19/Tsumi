@@ -26,7 +26,7 @@
     </button>
     {#if $voice.hasMic}
       {#if pushToTalk}
-        <span class='ptt font-size-12 mr-5 my-5 d-flex align-items-center' class:live={$voice.transmitting} title='Set the key in Settings > Player'>
+        <span class='ptt font-size-12 mr-5 my-5 d-flex align-items-center' class:live={$voice.transmitting} title='Set the key in Settings > Social'>
           <Mic size='1.3rem' class='mr-5' /> {$voice.transmitting ? 'Talking…' : `Hold ${key} to talk`}
         </span>
       {:else}

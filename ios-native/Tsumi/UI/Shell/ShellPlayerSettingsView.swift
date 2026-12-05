@@ -1,6 +1,7 @@
 import SwiftUI
 
-// Settings > Player (common/routes/settings/tabs/PlayerTab.svelte). The libass options (default font,
+// Settings > Player (common/routes/settings/tabs/PlayerTab.svelte); Watch Together is in Settings > Social
+// (ShellSocialSettingsView.swift), auto-complete in Settings > Trackers (ShellSyncSettingsView.swift). The libass options (default font,
 // missing fonts, fast rendering, render resolution), Deband and the external player executable do not
 // exist on iOS; "Auto Picture in Picture" is the iOS addition of the player module.
 
@@ -26,12 +27,6 @@ struct ShellPlayerSettingsView: View {
       }
       ShellPlaybackSettingsSection()
       ShellPictureInPictureSection()
-      ShellWatchTogetherSettingsSection()
-      // Cross-device resume and the trackers: Trakt, Simkl, MDBList (ShellSyncSettingsView.swift).
-      ShellSyncSettingsSection()
-      ShellTraktSettingsSection()
-      ShellSimklSettingsSection()
-      ShellMDBListSettingsSection()
     }
     .navigationTitle("Player")
   }
@@ -69,7 +64,6 @@ struct ShellPlayerSettingsView: View {
 @MainActor
 struct ShellPlaybackSettingsSection: View {
   var body: some View {
-    let autocomplete = AppSettings.shared.values.playerAutocomplete
     let holdSpeedUp = AppSettings.shared.values.playerHoldSpeedUp
     return Section {
       ShellSettingToggle(
@@ -82,19 +76,6 @@ struct ShellPlaybackSettingsSection: View {
         description: "Pauses/Resumes video playback when tabbing in/out of the app.",
         isOn: ShellBind.value(\.playerPause)
       )
-      ShellSettingToggle(
-        title: "Auto-Complete Episodes",
-        description: "Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.",
-        isOn: ShellBind.value(\.playerAutocomplete)
-      )
-      if autocomplete {
-        ShellSettingCard(
-          title: "Auto-Complete Threshold",
-          description: "The percentage of an episode that must be watched before it is automatically marked as complete. A higher value means more of the episode must be watched."
-        ) {
-          ShellClampedNumberField(value: thresholdBinding, range: 1...100, step: 1, unit: "%")
-        }
-      }
       ShellSettingCard(
         title: "Seek Duration",
         description: "Seconds to skip forward or backward when using the seek buttons or keyboard shortcuts. Higher values might negatively impact buffering speeds."
@@ -131,13 +112,6 @@ struct ShellPlaybackSettingsSection: View {
       set: { AppSettings.shared.values.playerHoldSpeed = PlayerHoldSpeed.speed(Double($0) ?? PlayerHoldSpeed.defaultSpeed) }
     )
   }
-
-  private var thresholdBinding: Binding<Double> {
-    Binding(
-      get: { Double(AppSettings.shared.values.playerAutocompleteThreshold) },
-      set: { AppSettings.shared.values.playerAutocompleteThreshold = Int($0.rounded()) }
-    )
-  }
 }
 
 /// iOS addition of the player module (PlayerPreferences.autoPictureInPicture). Off by default, so leaving the
@@ -163,7 +137,8 @@ struct ShellPictureInPictureSection: View {
   }
 }
 
-/// "Watch Together Settings" (PlayerTab.svelte `w2gAutoSync`, common/routes/w2g/PROTOCOL.md "Auto-sync").
+/// "Watch Together Settings" of Settings > Social (SocialTab.svelte `w2gAutoSync`, common/routes/w2g/PROTOCOL.md
+/// "Auto-sync").
 @MainActor
 struct ShellWatchTogetherSettingsSection: View {
   var body: some View {
@@ -173,7 +148,7 @@ struct ShellWatchTogetherSettingsSection: View {
         description: "In a Watch Together lobby, jumps to the host’s position when your video drifts more than 2 seconds away while you both play the same episode. At most once every 10 seconds, and nobody else is told.",
         isOn: ShellBind.value(\.w2gAutoSync)
       )
-      // PlayerTab.svelte w2gVoiceDucking / w2gPushToTalk (PROTOCOL.md v2.4 voice chat).
+      // SocialTab.svelte w2gVoiceDucking / w2gPushToTalk (PROTOCOL.md v2.4 voice chat).
       ShellSettingToggle(
         title: "Lower the Video While Someone Speaks",
         description: "In Watch Together voice chat, plays the video at 30% of its volume while another member is talking.",
@@ -184,7 +159,7 @@ struct ShellWatchTogetherSettingsSection: View {
         description: "In Watch Together voice chat, your microphone only sends sound while you hold the talk button.",
         isOn: ShellBind.value(\.w2gPushToTalk)
       )
-      // PlayerTab.svelte w2gTurnUrl / w2gTurnUsername / w2gTurnCredential (PROTOCOL.md v2.5, optional, empty by default).
+      // SocialTab.svelte w2gTurnUrl / w2gTurnUsername / w2gTurnCredential (PROTOCOL.md v2.5, optional, empty by default).
       VStack(alignment: .leading, spacing: 6) {
         Text("TURN Server")
         Text("Optional relay for Watch Together when members cannot connect directly (mobile networks, strict firewalls): a turn: or turns: URL, with its username and credential. Leave empty to connect directly. Used from the next lobby.")

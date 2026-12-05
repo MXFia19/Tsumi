@@ -1,16 +1,18 @@
 import SwiftUI
 import UIKit
 
-// Settings page (common/routes/settings/SettingsPage.svelte): Player, Interface, Discord (the rich presence
-// settings of the Interface tab, plus the Discord account), Extensions, Profiles (opens the profiles modal),
-// App. Shared building blocks: SettingCard.svelte, ClampedNumber.svelte, the settings bindings and the default
+// Settings page (common/routes/settings/SettingsPage.svelte): Player, Trackers, Interface, Notifications, Social
+// (Watch Together, the Discord rich presence and the Discord account), Extensions, Profiles (opens the profiles
+// modal), App, plus the iOS widgets. Shared building blocks: SettingCard.svelte, ClampedNumber.svelte, the settings bindings and the default
 // values of common/modules/settings.js (setDefaults / resetSettings).
 
 /// Screens of the Settings stack.
 enum ShellSettingsRoute: Hashable {
   case player
+  case trackers
   case interface
-  case discord
+  case notifications
+  case social
   case extensions
   case app
   case animeSections
@@ -29,11 +31,17 @@ struct SettingsView: View {
         NavigationLink(value: ShellSettingsRoute.player) {
           Label("Player", systemImage: "play.fill")
         }
+        NavigationLink(value: ShellSettingsRoute.trackers) {
+          Label("Trackers", systemImage: "checklist")
+        }
         NavigationLink(value: ShellSettingsRoute.interface) {
           Label("Interface", systemImage: "macwindow")
         }
-        NavigationLink(value: ShellSettingsRoute.discord) {
-          Label("Discord", systemImage: "gamecontroller")
+        NavigationLink(value: ShellSettingsRoute.notifications) {
+          Label("Notifications", systemImage: "bell")
+        }
+        NavigationLink(value: ShellSettingsRoute.social) {
+          Label("Social", systemImage: "person.2")
         }
         NavigationLink(value: ShellSettingsRoute.extensions) {
           Label("Extensions", systemImage: "puzzlepiece.extension")
@@ -76,10 +84,14 @@ struct ShellSettingsDestination: View {
     switch route {
     case .player:
       ShellPlayerSettingsView()
+    case .trackers:
+      ShellTrackersSettingsView()
     case .interface:
       ShellInterfaceSettingsView()
-    case .discord:
-      ShellDiscordSettingsView()
+    case .notifications:
+      ShellNotificationsSettingsView()
+    case .social:
+      ShellSocialSettingsView()
     case .extensions:
       ShellExtensionsSettingsScreen()
     case .app:

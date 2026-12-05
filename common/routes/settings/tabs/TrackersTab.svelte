@@ -1,6 +1,7 @@
 <script>
   import SettingCard from '@/routes/settings/components/SettingCard.svelte'
   import ConfirmButton from '@/components/inputs/ConfirmButton.svelte'
+  import ClampedNumber from '@/components/inputs/ClampedNumber.svelte'
   import { click } from '@/modules/click.js'
   import { toast } from 'svelte-sonner'
   import { traktStatus, traktLink, traktCancel, traktUnlink, traktOpenSignIn } from '@/modules/sync/trakt.js'
@@ -11,7 +12,9 @@
 
   export let settings
 
-  // Cross-device resume and Trakt (common/modules/sync, Trakt account in electron/src/main/trakt.js).
+  // Settings > Trackers: AniList / MyAnimeList progress (auto-complete, list updates waiting to be sent, cross-device
+  // resume through the note of the entry) and the Trakt, Simkl and MDBList accounts (common/modules/sync, accounts in
+  // electron/src/main/trakt.js, simkl.js and mdblist.js).
   $: trakt = $traktStatus
   $: traktText = statusText(trakt)
 
@@ -85,7 +88,23 @@
     : 'Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nThe key stays on this computer, encrypted.'
 </script>
 
-<h4 class='mb-10 font-weight-bold'>Sync Settings</h4>
+<h4 class='mb-10 font-weight-bold'>AniList & MyAnimeList</h4>
+<SettingCard title='Auto-Complete Episodes' description='Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.'>
+  <div class='custom-switch'>
+    <input type='checkbox' id='player-autocomplete' bind:checked={settings.playerAutocomplete} />
+    <label for='player-autocomplete'>{settings.playerAutocomplete ? 'On' : 'Off'}</label>
+  </div>
+</SettingCard>
+{#if settings.playerAutocomplete}
+  <SettingCard title='Auto-Complete Threshold' description='The percentage of an episode that must be watched before it is automatically marked as complete. A higher value means more of the episode must be watched.'>
+    <div class='input-group w-100 mw-full'>
+      <ClampedNumber bind:bindTo={settings.playerAutocompleteThreshold} min={1} max={100} class='form-control text-right bg-dark' />
+      <div class='input-group-append'>
+        <span class='input-group-text bg-dark'>%</span>
+      </div>
+    </div>
+  </SettingCard>
+{/if}
 {#if pendingCount}
   <SettingCard title='Pending List Updates' description={`Episode progress that could not be saved to your list yet (offline, or an AniList / MyAnimeList error). It is sent again when the connection comes back and every 10 minutes.${pendingError ? `\nLast error: ${pendingError}` : ''}`}>
     <div class='d-flex flex-column align-items-md-end mw-full'>
@@ -105,7 +124,9 @@
     <label for='sync-playback-position'>{settings.syncPlaybackPosition ? 'On' : 'Off'}</label>
   </div>
 </SettingCard>
-<SettingCard title='Trakt' description={traktDescription}>
+
+<h4 class='mb-10 font-weight-bold'>Trakt</h4>
+<SettingCard title='Trakt Account' description={traktDescription}>
   <div class='d-flex flex-column align-items-md-end mw-full'>
     <div class='font-weight-semi-bold text-truncate mw-full mb-5' title={traktText}>{traktText}</div>
     {#if trakt.available}
@@ -140,7 +161,9 @@
     </div>
   </SettingCard>
 {/if}
-<SettingCard title='Simkl' description={simklDescription}>
+
+<h4 class='mb-10 font-weight-bold'>Simkl</h4>
+<SettingCard title='Simkl Account' description={simklDescription}>
   <div class='d-flex flex-column align-items-md-end mw-full'>
     <div class='font-weight-semi-bold text-truncate mw-full mb-5' title={simklText}>{simklText}</div>
     {#if simkl.available}
@@ -180,7 +203,9 @@
     </div>
   </SettingCard>
 {/if}
-<SettingCard title='MDBList' description={mdblistDescription}>
+
+<h4 class='mb-10 font-weight-bold'>MDBList</h4>
+<SettingCard title='MDBList Account' description={mdblistDescription}>
   <div class='d-flex flex-column align-items-md-end mw-full'>
     <div class='font-weight-semi-bold text-truncate mw-full mb-5' title={mdblistText}>{mdblistText}</div>
     {#if mdblist.available}

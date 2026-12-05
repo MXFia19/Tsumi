@@ -1,24 +1,57 @@
 import SwiftUI
 import UIKit
 
-// Settings > Player > "Sync Settings" (common/routes/settings/components/SyncSettings.svelte): cross-device resume
-// through the note of the list entry (PlaybackSyncService) and the Trakt, Simkl and MDBList accounts (TraktService,
-// SimklService, MDBListService).
+// Settings > Trackers (common/routes/settings/tabs/TrackersTab.svelte): AniList / MyAnimeList progress (auto-complete,
+// cross-device resume through the note of the list entry, PlaybackSyncService) and the Trakt, Simkl and MDBList
+// accounts (TraktService, SimklService, MDBListService).
 
-/// "Sync playback position across devices".
+@MainActor
+struct ShellTrackersSettingsView: View {
+  var body: some View {
+    Form {
+      ShellSyncSettingsSection()
+      ShellTraktSettingsSection()
+      ShellSimklSettingsSection()
+      ShellMDBListSettingsSection()
+    }
+    .navigationTitle("Trackers")
+  }
+}
+
+/// "AniList & MyAnimeList": auto-complete and "Sync playback position across devices".
 @MainActor
 struct ShellSyncSettingsSection: View {
   var body: some View {
-    _ = AppSettings.shared.values
+    let autocomplete = AppSettings.shared.values.playerAutocomplete
     return Section {
+      ShellSettingToggle(
+        title: "Auto-Complete Episodes",
+        description: "Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.",
+        isOn: ShellBind.value(\.playerAutocomplete)
+      )
+      if autocomplete {
+        ShellSettingCard(
+          title: "Auto-Complete Threshold",
+          description: "The percentage of an episode that must be watched before it is automatically marked as complete. A higher value means more of the episode must be watched."
+        ) {
+          ShellClampedNumberField(value: thresholdBinding, range: 1...100, step: 1, unit: "%")
+        }
+      }
       ShellSettingToggle(
         title: "Sync playback position across devices",
         description: "Keeps the position of the episode you are watching in the note of its AniList entry (the comments on MyAnimeList), so you can stop on one device and resume at the same second on another one.\nTsumi only adds, updates and removes its own \"[Tsumi]\" line: the rest of your note is never changed. The line is removed once the episode is completed. Only for titles on your list.",
         isOn: ShellBind.value(\.syncPlaybackPosition)
       )
     } header: {
-      Text("Sync Settings")
+      Text("AniList & MyAnimeList")
     }
+  }
+
+  private var thresholdBinding: Binding<Double> {
+    Binding(
+      get: { Double(AppSettings.shared.values.playerAutocompleteThreshold) },
+      set: { AppSettings.shared.values.playerAutocompleteThreshold = Int($0.rounded()) }
+    )
   }
 }
 
@@ -31,7 +64,7 @@ struct ShellTraktSettingsSection: View {
     return Section {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Trakt")
+          Text("Trakt Account")
             .font(.body.weight(.semibold))
           Text(statusText(trakt))
             .font(.footnote)
@@ -112,7 +145,7 @@ struct ShellSimklSettingsSection: View {
     return Section {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Simkl")
+          Text("Simkl Account")
             .font(.body.weight(.semibold))
           Text(statusText(simkl))
             .font(.footnote)
@@ -222,7 +255,7 @@ struct ShellMDBListSettingsSection: View {
     return Section {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("MDBList")
+          Text("MDBList Account")
             .font(.body.weight(.semibold))
           Text(statusText(mdblist))
             .font(.footnote)

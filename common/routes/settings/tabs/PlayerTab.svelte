@@ -3,25 +3,12 @@
   import FontSelect from 'simple-font-select'
   import ClampedNumber from '@/components/inputs/ClampedNumber.svelte'
   import SettingCard from '@/routes/settings/components/SettingCard.svelte'
-  import SyncSettings from '@/routes/settings/components/SyncSettings.svelte'
   import { SUPPORTS } from '@/modules/support.js'
   import { click } from '@/modules/click.js'
   import { IPC } from '@/modules/bridge.js'
   import { Trash2, Eraser } from 'lucide-svelte'
-  import { keyLabel } from '@/routes/w2g/components/voice.js'
   import { HOLD_SPEEDS, holdSpeedLabel } from '@/modules/holdspeed.js'
   export let settings
-
-  // Watch Together push-to-talk key: the next key pressed while the field has the focus.
-  let capturingKey = false
-  function captureKey (event) {
-    if (!capturingKey || event.key === 'Tab') return
-    event.preventDefault()
-    event.stopPropagation()
-    if (event.key !== 'Escape') settings.w2gPushToTalkKey = event.code
-    capturingKey = false
-    event.currentTarget.blur()
-  }
 
   async function changeFont ({ detail }) {
     try {
@@ -49,7 +36,6 @@
   $: if (!settings.missingFont) removeFont()
 </script>
 
-<h4 class='mb-10 font-weight-bold'>Player Settings</h4>
 <h4 class='mb-10 font-weight-bold'>Subtitle Settings</h4>
 {#if ('queryLocalFonts' in self)}
   <SettingCard title='Default Subtitle Font' description={"What font to use when the current loaded video doesn't provide or specify one.\nThis uses fonts installed on your OS."}>
@@ -133,22 +119,6 @@
     <label for='player-pause'>{settings.playerPause ? 'On' : 'Off'}</label>
   </div>
 </SettingCard>
-<SettingCard title='Auto-Complete Episodes' description='Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.'>
-  <div class='custom-switch'>
-    <input type='checkbox' id='player-autocomplete' bind:checked={settings.playerAutocomplete} />
-    <label for='player-autocomplete'>{settings.playerAutocomplete ? 'On' : 'Off'}</label>
-  </div>
-</SettingCard>
-{#if settings.playerAutocomplete}
-  <SettingCard title='Auto-Complete Threshold' description='The percentage of an episode that must be watched before it is automatically marked as complete. A higher value means more of the episode must be watched.'>
-    <div class='input-group w-100 mw-full'>
-      <ClampedNumber bind:bindTo={settings.playerAutocompleteThreshold} min={1} max={100} class='form-control text-right bg-dark' />
-      <div class='input-group-append'>
-        <span class='input-group-text bg-dark'>%</span>
-      </div>
-    </div>
-  </SettingCard>
-{/if}
 <SettingCard title='Deband Video' description='Reduces banding on dark and compressed videos. High performance impact, not recommended for high quality videos.'>
   <div class='custom-switch'>
     <input type='checkbox' id='player-deband' bind:checked={settings.playerDeband} />
@@ -184,49 +154,6 @@
     </select>
   </SettingCard>
 {/if}
-
-<h4 class='mb-10 font-weight-bold'>Watch Together Settings</h4>
-<SettingCard title='Auto-Sync' description='In a Watch Together lobby, jumps to the host’s position when your video drifts more than 2 seconds away while you both play the same episode. At most once every 10 seconds, and nobody else is told.'>
-  <div class='custom-switch'>
-    <input type='checkbox' id='player-w2g-autosync' bind:checked={settings.w2gAutoSync} />
-    <label for='player-w2g-autosync'>{settings.w2gAutoSync ? 'On' : 'Off'}</label>
-  </div>
-</SettingCard>
-<SettingCard title='Lower the Video While Someone Speaks' description='In Watch Together voice chat, plays the video at 30% of its volume while another member is talking.'>
-  <div class='custom-switch'>
-    <input type='checkbox' id='player-w2g-ducking' bind:checked={settings.w2gVoiceDucking} />
-    <label for='player-w2g-ducking'>{settings.w2gVoiceDucking ? 'On' : 'Off'}</label>
-  </div>
-</SettingCard>
-<SettingCard title='Push-to-Talk' description='In Watch Together voice chat, your microphone only sends sound while you hold the push-to-talk key.'>
-  <div class='custom-switch'>
-    <input type='checkbox' id='player-w2g-ptt' bind:checked={settings.w2gPushToTalk} />
-    <label for='player-w2g-ptt'>{settings.w2gPushToTalk ? 'On' : 'Off'}</label>
-  </div>
-</SettingCard>
-{#if settings.w2gPushToTalk}
-  <SettingCard title='Push-to-Talk Key' description='Click the field, then press the key to hold while talking. Escape cancels.'>
-    <input
-      type='text'
-      readonly
-      class='form-control text-center w-150 pointer'
-      aria-label='Push-to-talk key'
-      value={capturingKey ? 'Press a key…' : keyLabel(settings.w2gPushToTalkKey)}
-      on:focus={() => { capturingKey = true }}
-      on:blur={() => { capturingKey = false }}
-      on:keydown={captureKey} />
-  </SettingCard>
-{/if}
-<!-- Watch Together v2.5 (common/routes/w2g/PROTOCOL.md "TURN server"): optional relay, empty by default. -->
-<SettingCard title='TURN Server' description='Optional relay for Watch Together when members cannot connect directly (mobile networks, strict firewalls): a turn: or turns: URL, with its username and credential. Leave empty to connect directly. Used from the next lobby.'>
-  <div class='d-flex flex-column w-250 mw-full'>
-    <input type='text' class='form-control bg-dark mb-5' placeholder='turn:example.com:3478' autocomplete='off' spellcheck='false' aria-label='TURN server URL' bind:value={settings.w2gTurnUrl} />
-    <input type='text' class='form-control bg-dark mb-5' placeholder='Username' autocomplete='off' spellcheck='false' aria-label='TURN username' bind:value={settings.w2gTurnUsername} />
-    <input type='password' class='form-control bg-dark' placeholder='Credential' autocomplete='off' aria-label='TURN credential' bind:value={settings.w2gTurnCredential} />
-  </div>
-</SettingCard>
-
-<SyncSettings bind:settings />
 
 <h4 class='mb-10 font-weight-bold'>External Player Settings</h4>
 <SettingCard title='Enable External Player' description='Tells Tsumi to open a custom user-picked external video player to play video, instead of using the built-in one.'>
