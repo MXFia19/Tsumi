@@ -141,7 +141,8 @@ enum PlaybackResolver {
 
   /// searchResults of one extension, scored against the title and sorted (best first, stable).
   static func scoredResults(_ ext: LoadedExtension, title: String, media: Media) async throws -> [ExtensionSearchResult] {
-    let items = try await ExtensionCalls.searchResults(ext, title: title, media: ext.kind == .stremio ? media : nil)
+    // searchArgs: Stremio addons, Seanime extensions and Nuvio repositories also get the media; Sora modules the title.
+    let items = try await ExtensionCalls.searchResults(ext, title: title, media: ext.kind == .sora ? nil : media)
     let scored = items.enumerated().map { index, item in
       ExtensionSearchResult(
         id: "\(ext.key)#\(index)",

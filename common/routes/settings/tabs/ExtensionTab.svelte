@@ -2,7 +2,9 @@
   import { click } from '@/modules/click.js'
   import ConfirmButton from '@/components/inputs/ConfirmButton.svelte'
   import ModuleLinkSwitch from '@/routes/settings/components/ModuleLinkSwitch.svelte'
+  import NuvioProviders from '@/routes/settings/components/NuvioProviders.svelte'
   import { manager } from '@/modules/extension.js'
+  import { extensionKind, EXTENSION_KIND_LABELS } from '@/modules/extensionUtils.js'
   import { maskUrl } from '@/modules/sandbox/network.js'
   import { onDestroy } from 'svelte'
   import { TriangleAlert, FileQuestion, Trash2, CircleX, Plus, Star, SquarePlus, GripVertical, Crown, X, Globe, RefreshCw, Loader, CircleAlert, CircleArrowUp } from 'lucide-svelte'
@@ -39,6 +41,14 @@
   let dragOverDefault = false
   // Extension loaded by "Add" and shown before it is installed (name, version, hosts it says it uses).
   let preview = null
+
+  // What the install dialog says about the sites of each kind of extension.
+  const DOMAIN_TITLES = { sora: 'Sites this module mentions', stremio: 'Addon server', seanime: 'Sites this extension mentions', nuvio: 'Repository server' }
+  const DOMAIN_NOTES = {
+    sora: 'Taken from its manifest and script: a module can still build other addresses while it runs.',
+    seanime: 'Taken from its code: an extension can still build other addresses while it runs.',
+    nuvio: 'Its providers are downloaded when they are first used, and contact the sites they search.'
+  }
 
   function openAddDialog () {
     showAddDialog = !showAddDialog
@@ -141,7 +151,7 @@
         </div>
       {/if}
       <div class='input-group'>
-        <input placeholder='Sora module or Stremio addon manifest URL' type='url' class='form-control bg-dark-light mw-full rounded-2 h-36 border text-truncate long-input' disabled={pendingSource} class:cursor-wait={pendingSource} bind:value={sourceUrl} on:input={() => { preview = null }} on:keydown={(e) => { if (e.key === 'Enter') checkSource() }} />
+        <input placeholder='Sora, Stremio, Seanime or Nuvio manifest URL' type='url' class='form-control bg-dark-light mw-full rounded-2 h-36 border text-truncate long-input' disabled={pendingSource} class:cursor-wait={pendingSource} bind:value={sourceUrl} on:input={() => { preview = null }} on:keydown={(e) => { if (e.key === 'Enter') checkSource() }} />
         <button class='ml-10 btn btn-primary d-flex align-items-center justify-content-center rounded-2 w-100 h-36 font-scale-16' disabled={pendingSource || !sourceUrl?.length} class:cursor-wait={pendingSource} type='button' use:click={() => checkSource()}>
           {#if pendingSource}<Loader size='1.6rem' class='mr-5 spinning' />{:else}<SquarePlus class='mr-5' size='1.6rem' />{/if}<span>Add</span>
         </button>
@@ -159,7 +169,7 @@
             <div class='ml-10 overflow-hidden'>
               <div class='font-size-18 font-weight-bold text-truncate'>{loaded.manifest?.sourceName || 'Extension'}</div>
               <div class='text-muted font-scale-14'>
-                {loaded.type === 'stremio' ? 'Stremio addon' : 'Sora module'}{#if loaded.manifest?.version} · {loaded.manifest.version}{/if}{#if loaded.manifest?.language} · {loaded.manifest.language}{/if}
+                {EXTENSION_KIND_LABELS[loaded.type || 'sora']}{#if loaded.manifest?.version} · {loaded.manifest.version}{/if}{#if loaded.manifest?.language} · {loaded.manifest.language}{/if}{#if loaded.type === 'nuvio'} · {loaded.manifest.nuvioScrapers.length} provider{loaded.manifest.nuvioScrapers.length === 1 ? '' : 's'}{/if}
               </div>
             </div>
           </div>
@@ -170,10 +180,10 @@
             </div>
           {/if}
           <div class='font-scale-14 mt-10'>
-            <div class='d-flex align-items-center font-weight-bold mb-5'><Globe size='1.6rem' class='mr-5' />{loaded.type === 'stremio' ? 'Addon server' : 'Sites this module mentions'}</div>
+            <div class='d-flex align-items-center font-weight-bold mb-5'><Globe size='1.6rem' class='mr-5' />{DOMAIN_TITLES[loaded.type || 'sora']}</div>
             {#if preview.domains.length}
               <div class='domains text-muted'>{preview.domains.join(', ')}</div>
-              {#if loaded.type !== 'stremio'}<div class='text-muted font-scale-12 mt-5'>Taken from its manifest and script: a module can still build other addresses while it runs.</div>{/if}
+              {#if DOMAIN_NOTES[loaded.type || 'sora']}<div class='text-muted font-scale-12 mt-5'>{DOMAIN_NOTES[loaded.type || 'sora']}</div>{/if}
             {:else}
               <div class='text-muted'>Not known in advance.</div>
             {/if}
@@ -246,8 +256,10 @@
             {#if defaultExt.manifest?.version}<span class='badge border-0 bg-light pl-10 pr-10 mt-10 font-scale-16'>{defaultExt.manifest.version}</span>{/if}
             {#if defaultExt.manifest?.streamType}<span class='badge border-0 bg-light pl-10 pr-10 ml-10 mt-10 font-scale-16'>{defaultExt.manifest.streamType}</span>{/if}
           </div>
-          {#if settings.extensions?.[defaultExt.key] && defaultExt.manifest?.type !== 'stremio'}
+          {#if settings.extensions?.[defaultExt.key] && extensionKind(defaultExt.manifest) === 'sora'}
             <ModuleLinkSwitch extensionKey={defaultExt.key} config={settings.extensions[defaultExt.key]} />
+          {:else if settings.extensions?.[defaultExt.key] && extensionKind(defaultExt.manifest) === 'nuvio'}
+            <NuvioProviders extensionKey={defaultExt.key} config={settings.extensions[defaultExt.key]} />
           {/if}
           {#if !defaultExt.enabled}
             <div class='text-warning font-scale-14 mt-10'>Disabled: playback opens the extension list instead.</div>
@@ -323,8 +335,10 @@
           {#if ext.manifest?.quality}<span class='badge border-0 bg-light pl-10 pr-10 ml-10 mt-10 font-scale-16'>{ext.manifest.quality}</span>{/if}
           {#if ext.manifest?.type && ext.manifest.type !== 'stremio'}<span class='badge border-0 bg-light pl-10 pr-10 ml-10 mt-10 font-scale-16'>{ext.manifest.type}</span>{/if}
         </div>
-        {#if settings.extensions?.[ext.key] && ext.manifest?.type !== 'stremio'}
+        {#if settings.extensions?.[ext.key] && extensionKind(ext.manifest) === 'sora'}
           <ModuleLinkSwitch extensionKey={ext.key} config={settings.extensions[ext.key]} />
+        {:else if settings.extensions?.[ext.key] && extensionKind(ext.manifest) === 'nuvio'}
+          <NuvioProviders extensionKey={ext.key} config={settings.extensions[ext.key]} />
         {/if}
         {#if status?.state === 'loading'}
           <div class='text-muted font-scale-14 mt-10 d-flex align-items-center'><Loader size='1.4rem' class='mr-5 spinning' />Loading...</div>

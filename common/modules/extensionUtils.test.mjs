@@ -41,6 +41,18 @@ await test('installKey: same scheme as iOS', () => {
   assert.equal(installKey({ type: 'stremio', name: 'Torrentio', version: '0.0.15', url: 'https://y/manifest.json', addressHash: '1a2b3c4d' }, more, same), 'Torrentio-0.0.15#1a2b3c4d-2')
   // A Stremio addon never takes over a Sora module of the same name.
   assert.equal(installKey({ type: 'stremio', name: 'AnimeWorld', version: '9', url: 'https://aw-addon.example/manifest.json', addressHash: 'h' }, installed, same), 'AnimeWorld-9')
+  // Neither do Seanime extensions and Nuvio repositories, and a Sora module never takes over one of them.
+  assert.equal(installKey({ type: 'seanime', name: 'AnimeWorld', version: '0.1.0', url: 'https://s.example/aw.json', addressHash: 'h' }, installed, same), 'AnimeWorld-0.1.0')
+  assert.equal(installKey({ type: 'nuvio', name: 'AnimeWorld', version: '2', url: 'https://n.example/manifest.json', addressHash: 'h' }, installed, same), 'AnimeWorld-2')
+  const providers = [
+    ['Pahe-0.1.0', { url: 'https://s.example/pahe.json', manifest: { sourceName: 'Pahe', version: '0.1.0', seanimeId: 'pahe' } }],
+    ['Repo-1.0.0', { url: 'https://n.example/manifest.json', manifest: { sourceName: 'Repo', version: '1.0.0', nuvioScrapers: [] } }]
+  ]
+  assert.equal(installKey({ type: 'sora', name: 'Pahe', version: '1.0', url: 'https://m.example/pahe.json', addressHash: 'h' }, providers, same), 'Pahe-1.0')
+  assert.equal(installKey({ type: 'sora', name: 'Repo', version: '1.0.0', url: 'https://m.example/repo.json', addressHash: 'abc' }, providers, same), 'Repo-1.0.0#abc')
+  // An update of a Seanime extension or a Nuvio repository: same manifest address, same entry.
+  assert.equal(installKey({ type: 'seanime', name: 'Pahe', version: '0.2.0', url: 'https://s.example/pahe.json', addressHash: 'h' }, providers, same), 'Pahe-0.1.0')
+  assert.equal(installKey({ type: 'nuvio', name: 'Repo', version: '1.1.0', url: 'https://n.example/manifest.json', addressHash: 'h' }, providers, same), 'Repo-1.0.0')
 })
 
 await test('LruCache evicts the least recently used', () => {

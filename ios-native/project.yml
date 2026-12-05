@@ -24,6 +24,11 @@ targets:
       - path: Tsumi
       # Snapshot model / App Group lookup / Live Activity attributes, also compiled into TsumiWidgets.
       - path: Shared
+      # Runtime of the Seanime / Nuvio extensions, the same scripts as the desktop app (runtime/ in the bundle,
+      # read by Extensions/ProviderExtensions.swift).
+      - path: ../common/modules/providers/runtime
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.tsumi.app

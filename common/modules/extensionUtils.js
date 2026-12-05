@@ -10,8 +10,8 @@ export async function shortHash (text) {
 
 /**
  * Settings key of an extension being added (same scheme as the iOS app, ExtensionManager.installKey):
- * - the installed entry it updates: same manifest address, or for a Sora module the same name (an update never adds
- *   a duplicate, and keeps the default / starred choice);
+ * - the installed entry it updates: same manifest address, or for a Sora module the same name as another Sora module
+ *   (an update never adds a duplicate, and keeps the default / starred choice);
  * - else `name-version`, as before;
  * - when another entry already has that key (two configurations of one Stremio addon share their name and version),
  *   `name-version#<short hash of the addon address>` (then -2, -3...), so the new one does not replace the other.
@@ -20,11 +20,26 @@ export async function shortHash (text) {
  * @param {[string, any][]} installed entries of settings.extensions
  * @param {(a: string, b: string) => boolean} sameUrl
  */
+/** A stored manifest of a Sora module (Stremio, Seanime and Nuvio manifests carry their own marker). */
+export function isSoraManifest (manifest) {
+  return !!manifest && typeof manifest === 'object' && !manifest.stremioId && !manifest.seanimeId && !Array.isArray(manifest.nuvioScrapers)
+}
+
+/** Kind of an installed extension from its stored manifest: sora, stremio, seanime or nuvio. */
+export function extensionKind (manifest) {
+  if (manifest?.stremioId) return 'stremio'
+  if (manifest?.seanimeId) return 'seanime'
+  if (Array.isArray(manifest?.nuvioScrapers)) return 'nuvio'
+  return 'sora'
+}
+
+export const EXTENSION_KIND_LABELS = { sora: 'Sora module', stremio: 'Stremio addon', seanime: 'Seanime extension', nuvio: 'Nuvio repository' }
+
 export function installKey ({ type, name, version, url, addressHash }, installed, sameUrl) {
   const sameAddress = installed.find(([, config]) => config?.url && sameUrl(config.url, url))
   if (sameAddress) return sameAddress[0]
-  if (type !== 'stremio') {
-    const sameName = installed.find(([, config]) => config?.manifest && !config.manifest.stremioId && config.manifest.sourceName === name)
+  if (!type || type === 'sora') {
+    const sameName = installed.find(([, config]) => isSoraManifest(config?.manifest) && config.manifest.sourceName === name)
     if (sameName) return sameName[0]
   }
   // JavaScript template literal of the old key: a missing version printed "undefined".

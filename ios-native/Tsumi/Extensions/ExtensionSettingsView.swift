@@ -218,6 +218,7 @@ struct ExtensionSettingsView: View {
       }
       badgeRow(versionAndStreamOnly: true, ext)
       linkResultsRow(ext)
+      nuvioProvidersRow(ext)
       statusRow(ext)
     }
     .padding(15)
@@ -258,6 +259,7 @@ struct ExtensionSettingsView: View {
       }
       badgeRow(versionAndStreamOnly: false, ext)
       linkResultsRow(ext)
+      nuvioProvidersRow(ext)
       statusRow(ext)
     }
     .padding(15)
@@ -383,6 +385,57 @@ struct ExtensionSettingsView: View {
     }
   }
 
+  /// Providers of a Nuvio repository, each one turned on or off for playback (NuvioProviders.svelte).
+  @ViewBuilder
+  private func nuvioProvidersRow(_ ext: InstalledExtension) -> some View {
+    if ext.manifest.kind == .nuvio, let scrapers = ext.manifest.nuvioScrapers, !scrapers.isEmpty {
+      let disabled = Set(ext.disabledScrapers)
+      let enabledCount = scrapers.filter { !disabled.contains($0.id) }.count
+      DisclosureGroup {
+        VStack(alignment: .leading, spacing: 8) {
+          Text("Every provider turned on is asked at once when you play a title.")
+            .font(.caption)
+            .foregroundStyle(ExtensionPalette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+          ForEach(scrapers, id: \.id) { scraper in
+            Toggle(isOn: Binding(
+              get: { !disabled.contains(scraper.id) },
+              set: { manager.setScraperEnabled(ext.key, scraperId: scraper.id, enabled: $0) }
+            )) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(scraper.name)
+                  .font(.subheadline)
+                  .foregroundStyle(.white)
+                Text(Self.scraperDetails(scraper))
+                  .font(.caption)
+                  .foregroundStyle(ExtensionPalette.muted)
+              }
+            }
+          }
+        }
+        .padding(.top, 8)
+      } label: {
+        Text("Providers (\(enabledCount) of \(scrapers.count) on)")
+          .font(.subheadline)
+          .foregroundStyle(.white)
+      }
+      .tint(.white)
+      .padding(.top, 10)
+    }
+  }
+
+  /// "Movies, Shows · en, fr": what a Nuvio provider plays, and in which languages.
+  private static func scraperDetails(_ scraper: NuvioScraper) -> String {
+    var types: [String] = []
+    for type in scraper.supportedTypes {
+      let label = type == "movie" ? "Movies" : "Shows"
+      if !types.contains(label) { types.append(label) }
+    }
+    var text = types.joined(separator: ", ")
+    if let languages = scraper.contentLanguage, !languages.isEmpty { text += " · " + languages.joined(separator: ", ") }
+    return text
+  }
+
   /// Manifest or script loaded over plain http.
   private func isInsecure(_ ext: InstalledExtension) -> Bool {
     if let loaded = manager.loadedExtension(ext.key) { return !loaded.isSecure }
@@ -497,7 +550,7 @@ struct ExtensionSettingsView: View {
         ExtensionNoticeBanner(systemImage: "xmark.circle", tint: ExtensionPalette.danger, title: nil, message: failedSource)
       }
       HStack(spacing: 10) {
-        TextField("Sora module or Stremio addon manifest URL", text: $sourceURL)
+        TextField("Sora, Stremio, Seanime or Nuvio manifest URL", text: $sourceURL)
           .keyboardType(.URL)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
@@ -538,12 +591,36 @@ struct ExtensionSettingsView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
 
+  /// What the install dialog says about the sites of each kind of extension (DOMAIN_TITLES / DOMAIN_NOTES of
+  /// ExtensionTab.svelte).
+  private static func domainTitle(_ kind: ExtensionKind) -> String {
+    switch kind {
+    case .sora: return "Sites this module mentions"
+    case .stremio: return "Addon server"
+    case .seanime: return "Sites this extension mentions"
+    case .nuvio: return "Repository server"
+    }
+  }
+
+  private static func domainNote(_ kind: ExtensionKind) -> String? {
+    switch kind {
+    case .sora: return "Taken from its manifest and script: a module can still build other addresses while it runs."
+    case .stremio: return nil
+    case .seanime: return "Taken from its code: an extension can still build other addresses while it runs."
+    case .nuvio: return "Its providers are downloaded when they are first used, and contact the sites they search."
+    }
+  }
+
   /// The loaded extension before it is installed (preview card of ExtensionTab.svelte).
   private func previewCard(_ item: ExtensionInstallPreview) -> some View {
     let manifest = item.result.manifest
-    var kindLine = item.isStremio ? "Stremio addon" : "Sora module"
+    var kindLine = item.kind.label
     if let version = manifest.version, !version.isEmpty { kindLine += " · \(version)" }
     if let language = manifest.language, !language.isEmpty { kindLine += " · \(language)" }
+    if item.kind == .nuvio {
+      let count = manifest.nuvioScrapers?.count ?? 0
+      kindLine += " · \(count) provider\(count == 1 ? "" : "s")"
+    }
     let installTitle = item.existingKey != nil ? "Update" : "Install"
     return VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
@@ -569,7 +646,7 @@ struct ExtensionSettingsView: View {
         .foregroundStyle(ExtensionPalette.muted)
       }
       VStack(alignment: .leading, spacing: 5) {
-        Label(item.isStremio ? "Addon server" : "Sites this module mentions", systemImage: "globe")
+        Label(Self.domainTitle(item.kind), systemImage: "globe")
           .font(.footnote.weight(.bold))
           .foregroundStyle(.white)
         if item.domains.isEmpty {
@@ -581,10 +658,11 @@ struct ExtensionSettingsView: View {
             .font(.footnote)
             .foregroundStyle(ExtensionPalette.muted)
             .textSelection(.enabled)
-          if !item.isStremio {
-            Text("Taken from its manifest and script: a module can still build other addresses while it runs.")
+          if let note = Self.domainNote(item.kind) {
+            Text(note)
               .font(.caption)
               .foregroundStyle(ExtensionPalette.muted)
+              .fixedSize(horizontal: false, vertical: true)
           }
         }
       }

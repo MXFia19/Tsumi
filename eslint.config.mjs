@@ -17,7 +17,9 @@ export default [
       '**/*.min.*',
       '**/*.build.*',
       'capacitor/android/**',
-      'capacitor/ios/**'
+      'capacitor/ios/**',
+      // Scripts evaluated in the extension sandbox (generated third-party code, and globals shared through a script)
+      'common/modules/providers/runtime/*.js'
     ]
   },
   ...compat.extends('standard'),

@@ -1,11 +1,13 @@
-# Parity: Extensions (Sora modules, Stremio addons) and the playback-resolution flow
+# Parity: Extensions (Sora modules, Stremio addons, Seanime extensions, Nuvio repositories) and the playback-resolution flow
 
 Svelte sources covered: `common/modules/extension.js`, `common/modules/stremio.js`,
 `common/modules/streaming.js`, `common/modules/session.js`,
 `common/modals/extension/ExtensionModal.svelte`, `DefaultLoadingModal.svelte`,
 `ServerSelectorModal.svelte`, `components/ExtensionResults.svelte`,
 `common/routes/settings/tabs/ExtensionTab.svelte`, `common/routes/catalogs/CatalogPage.svelte`
-(plus the parts of `routes/home/components/HomeSection.svelte` the catalog rows rely on).
+(plus the parts of `routes/home/components/HomeSection.svelte` the catalog rows rely on),
+`common/modules/providers/` (Seanime extensions, Nuvio repositories) and
+`common/routes/settings/components/NuvioProviders.svelte`.
 
 Swift code: `ios-native/Tsumi/Extensions/`.
 
@@ -13,16 +15,17 @@ Status: **done** = same behavior; **partial** = works, with the gap described;
 **n.a.** = not applicable on iOS (reason given). The former **app** rows (hooks wired by the app) are
 wired in `UI/Shell/AppWiring.swift` and `UI/Shell/ShellPlayback.swift` and now count as done.
 
-Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
+Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`); 2026-12-05 for Seanime extensions and
+Nuvio repositories (section 10) and the Stremio subtitle choice (2.37).
 
 ## Summary
 
 | Status | Count |
 |---|---|
-| done | 180 |
-| partial | 5 |
+| done | 199 |
+| partial | 6 |
 | n.a. | 8 |
-| **total** | **193** |
+| **total** | **213** |
 
 ## 1. `modules/extension.js` (Sora runtime + extension manager)
 
@@ -55,7 +58,7 @@ Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
 | 1.25 | `loadExtension`: `stremio://` normalization, manifest fetch, error `Failed to load manifest from <url>: <msg>` | `ExtensionLoader.load` | done |
 | 1.26 | Manifest URL resolved against `window.location.href` (relative URLs) | `ExtensionLoader.load` requires an absolute http(s) URL | n.a. (no page origin on iOS; relative URLs are meaningless) |
 | 1.27 | Stremio manifest detection → `loadStremioAddon` | `ExtensionLoader.load` + `StremioAddon.isStremioManifest` | done |
-| 1.28 | Sora manifest validation, error `Invalid manifest: expected a Sora module (sourceName + scriptUrl) or a Stremio addon` | `ExtensionManifest(soraJSON:)` (also accepts the common `scriptURL` spelling) | done |
+| 1.28 | Sora manifest validation, error `Invalid manifest: expected a Sora module (sourceName + scriptUrl), a Stremio addon, a Seanime extension or a Nuvio repository` | `ExtensionManifest(soraJSON:)` (also accepts the common `scriptURL` spelling) | done |
 | 1.29 | `scriptUrl` resolved relative to the manifest URL; error `Failed to load script from <url>: <msg>` | `ExtensionLoader.load` | done |
 | 1.30 | Manifest fields kept (sourceName, iconUrl, version, language, streamType, quality, type, scriptUrl, ...) | `ExtensionManifest` | done |
 | 1.31 | `callExtensionFunction`: Stremio → `callStremioFunction`, Sora → JS; `Extension not loaded` | `ExtensionCalls.call` | done |
@@ -119,7 +122,7 @@ Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
 | 2.34 | Specials (season 0) removed, numbers from `episode ?? number`, sort by season then number | `StremioAddon.extractEpisodes` (stable sort) | done |
 | 2.35 | AniList season/offset: keep the mapped season, renumber after the offset | `StremioAddon.extractEpisodes` | done |
 | 2.36 | `streamTitle` (name lines + non-duplicate title/description lines, `Server N`) | `StremioAddon.streamTitle` | done |
-| 2.37 | `pickSubtitle` (French first, else first) | `StremioAddon.pickSubtitle` | done |
+| 2.37 | `pickStremioSubtitle`: only a subtitle in the Preferred Subtitle Language, none for None | `StremioAddon.pickSubtitle` → `ProviderSubtitles.preferred` | done |
 | 2.38 | `extractStreamUrl`: only http(s) URLs, proxy request headers, subtitle | `StremioAddon.extractStreamUrl` | done |
 | 2.39 | Errors `This addon only returned peer-to-peer or external links, which Tsumi cannot play` / `No streams found for this title` | `StremioAddon.extractStreamUrl` | done |
 | 2.40 | `callStremioFunction` + `Stremio addons do not support <fn>` | `StremioAddon.call` | done |
@@ -157,7 +160,7 @@ Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
 | 5.1 | `titleScore` (100 exact, 90 containment, ≤ 80 word matches) | `PlaybackResolver.titleScore` | done |
 | 5.2 | Status texts `Connecting to extension...`, `Searching...`, `Extracting episodes...`, `Loading stream...` | `PlaybackResolver.resolveWithDefault` → `DefaultLoadingModel.statusText` | done |
 | 5.3 | Default extension must be enabled and loaded, else `Default extension not found or disabled` | `PlaybackResolver.resolveWithDefault` | done |
-| 5.4 | Stremio addons get the media in `searchResults` | `PlaybackResolver.scoredResults` | done |
+| 5.4 | `searchArgs`: Stremio addons, Seanime extensions and Nuvio repositories get the media in `searchResults` | `PlaybackResolver.scoredResults` | done |
 | 5.5 | `No results found from default extension` | `PlaybackResolutionError.noResults` | done |
 | 5.6 | Best result = highest score (stable order) | `PlaybackResolver.scoredResults` | done |
 | 5.7 | `No episodes found for this title` | `PlaybackResolutionError.noEpisodes` | done |
@@ -223,7 +226,7 @@ Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
 | 8.2 | Add dialog: title `Add Extension`, close button, click outside closes | `ExtensionSettingsView.addDialog` (sheet) | done |
 | 8.3 | Warning `Extensions are sandboxed and should be safe, but avoid adding unknown or untrusted sources.` (underlined words) | `ExtensionSettingsView.addDialog` | done |
 | 8.4 | Error box with the failure message (`Failed to add extension` fallback) | `ExtensionSettingsView.addSource` | done |
-| 8.5 | URL field placeholder `Sora module or Stremio addon manifest URL`, Enter submits | `ExtensionSettingsView.addDialog` (`onSubmit`) | done |
+| 8.5 | URL field placeholder `Sora, Stremio, Seanime or Nuvio manifest URL`, Enter submits | `ExtensionSettingsView.addDialog` (`onSubmit`) | done |
 | 8.6 | `Add` button disabled while pending or empty; field disabled while pending | `ExtensionSettingsView.addDialog` | done |
 | 8.7 | Success clears the field and closes the dialog | `ExtensionSettingsView.addSource` | done |
 | 8.8 | Empty state `No Extensions Found` / `Click the Add Extension button above to get started.` | `ExtensionSettingsView.emptyCard` | done |
@@ -261,6 +264,35 @@ Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`).
 | 9.15 | Left/right carousel buttons, drag-scroll, hover previews (desktop) | native horizontal scrolling | n.a. (touch UI) |
 | 9.16 | Card preview / list-status overlays of `Card.svelte` (small / full per the `cards` setting) | `BrowseMediaCard` (`UI/Browse/BrowseCards.swift`) in rows and grid, card type from `BrowseCardMode.storageKey`: list status dot, audio label, long-press preview, Play / View Details / Choose Extension / List Editor / Favourite; skeleton cards while loading | done |
 | 9.17 | Catalogs entry in the sidebar | - | n.a. here (navigation is the app step) |
+
+## 10. `modules/providers/` (Seanime extensions, Nuvio repositories)
+
+Both apps run the same provider runtime (`common/modules/providers/runtime/`: `providers.js`, `cryptojs.js`,
+`sucrase.js`, `striptypes.js`); `ios-native/project.yml` bundles that folder as `runtime/`. Swift:
+`Extensions/ProviderExtensions.swift`.
+
+| # | Svelte feature | Swift | Status |
+|---|---|---|---|
+| 10.1 | `providerScript` / `stripTypesScript`: runtime + provider code, same text on both platforms | `ProviderRuntime.providerScript` / `stripTypesScript` | done |
+| 10.2 | A failed request throws in the provider on both platforms (the iOS `fetchv2` answers status 0) | `runtime/providers.js` `__tsumiRequest` | done |
+| 10.3 | `loadExtension` order: Seanime, Nuvio, Stremio, Sora | `ExtensionLoader.load(json:url:)` | done |
+| 10.4 | `fetchManifest`: a Nuvio repository given without its `manifest.json` (`nuvioManifestUrl`); the resolved address is the one installed | `ExtensionLoader.fetchManifest`, `ExtensionLoadResult.resolvedManifestURL`, `ExtensionManager.previewExtension` | done |
+| 10.5 | `isSeanimeManifest`, `seanimeProblem` (online streaming providers only, JavaScript / TypeScript only, no code) | `SeanimeSupport.isManifest` / `problem` | done |
+| 10.6 | `normalizeSeanimeManifest` | `ExtensionManifest(seanime:)` | done |
+| 10.7 | Code from `payload` or `payloadURI` (https first), TypeScript stripped by sucrase at load, `getSettings` at load, error texts | `SeanimeExtension.load` | done |
+| 10.8 | `applyUserConfig` / `userPreferences`: the defaults of `userConfig` (no form for the values yet) | `ProviderRuntime.applyUserConfig` / `userPreferences` | done (defaults only, both apps) |
+| 10.9 | `$store` kept between calls for the session (`applyStoreChanges`) | `SeanimeExtension.call` | done |
+| 10.10 | `searchResults`: romaji / English / shown title searched at once, `seanimeMedia`, `dub` when Prefer Dubs and supported, first failure when every search fails, `(Dub)` suffix, results once | `SeanimeExtension.searchResults`, `SeanimeSupport.media` / `queries` / `results` | partial (`startDate`: iOS keeps a full date, so a month and day are sent when AniList only knows the year) |
+| 10.11 | `extractEpisodes`: whole numbers only, one per number, in order; the reference carries the episode and the provider id | `SeanimeExtension.extractEpisodes`, `SeanimeSupport.episodes` | done |
+| 10.12 | `extractStreamUrl`: every server at once in the extension's order, best quality first (`qualityRank`), each URL once, subtitle preferred language / default / first, `No streams found (...)` | `SeanimeExtension.extractStream`, `SeanimeSupport.streams` / `pickSubtitle` | done |
+| 10.13 | Extension usable when the launch reload fails | `StoredSeanime` in `ExtensionPayloadStore` (code + settings); Nuvio: the providers come from the installed manifest | done (explicit offline copy, like 1.42) |
+| 10.14 | `nuvioScrapers`: unique ids, `enabled: false` left out, platform tags (`desktop` / `windows` / `electron` on PC, `ios` on iPhone), errors when none remains | `NuvioSupport.scrapers`, `ExtensionManifest(nuvio:)`, `NuvioRepository.load` | done |
+| 10.15 | `nuvioCodeUrl`; a provider's code is downloaded when first needed (https first), kept for the session, tried again after a failure | `NuvioSupport.codeURL`, `NuvioRepository.scraperCode` | done |
+| 10.16 | `searchResults`: the TMDB id of `resolveMediaIds` (AniList season / offset), no result without one | `NuvioRepository.searchResults` | done |
+| 10.17 | `extractEpisodes`: TMDB seasons without specials, the AniList entry's season renumbered after the offset | `NuvioRepository.extractEpisodes` | done |
+| 10.18 | `extractStreamUrl`: providers of the type minus the ones turned off, 6 at a time, 60 s each, 20 s once streams exist / 90 s at most, `series` media type when declared, http(s) only, each URL once, headers / proxy headers, titles (`nuvioStreamTitle`), subtitle in the preferred language only | `NuvioRepository.extractStream`, `NuvioSupport.streams` | done |
+| 10.19 | Settings: kind label and provider count, sites title / note per kind, Nuvio providers list with a switch each (`setScraperEnabled`), an update keeps them, settings import / export carry `disabledScrapers` | `ExtensionSettingsView.previewCard` / `nuvioProvidersRow`, `ExtensionManager.setScraperEnabled` / `setDisabledScrapers`, `ShellAppSettingsView.importExtensions` | done |
+| 10.20 | `installKey`: only Sora modules match an installed entry by name | `ExtensionManager.installKey` | done |
 
 ## Public API used by the app
 

@@ -17,9 +17,12 @@ const debug = Debug('ui:sora-search')
 // "Link results to AniList / TMDB" setting is off, or a result nothing matches ("Open as is"), opens as it is
 // instead: the module page with its own episodes (sora/resultpage.js).
 
-/** Enabled Sora modules (Stremio addons are listed by catalog instead). */
+/**
+ * Enabled Sora modules (Stremio addons are listed by catalog instead; Seanime extensions and Nuvio repositories need
+ * the AniList / TMDB title to search).
+ */
 export function soraModules () {
-  return extensionManager.getEnabled().filter(ext => ext.type !== 'stremio')
+  return extensionManager.getEnabled().filter(ext => !ext.type || ext.type === 'sora')
 }
 
 /** media id -> { extensionKey, href, title } of the module result it was opened from. */

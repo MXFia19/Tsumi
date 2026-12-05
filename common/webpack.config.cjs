@@ -19,6 +19,12 @@ module.exports = (parentDir, alias = {}, aliasFields = 'browser', filename = 'ap
   module: {
     rules: [
       {
+        // `import text from './file.js?raw'`: the file as a string (the Seanime / Nuvio provider runtime that
+        // modules/providers/runtimesources.js hands to the extension sandbox).
+        resourceQuery: /raw/,
+        type: 'asset/source'
+      },
+      {
         test: /\.svelte$/,
         use: {
           loader: 'svelte-loader',

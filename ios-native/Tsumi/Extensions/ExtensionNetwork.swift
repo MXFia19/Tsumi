@@ -142,22 +142,29 @@ enum ExtensionNetworkPolicy {
 }
 
 /// Hosts an extension says it contacts, shown before installing it (extensionDomains / moduleDomains of the desktop
-/// app): the addon server of a Stremio addon; for a Sora module, the hosts of its manifest (baseUrl, searchBaseUrl),
-/// of its script address and of the absolute http(s) URLs written in its script. Best effort: a module can still
-/// build other addresses at run time.
+/// app): the addon server of a Stremio addon; the repository host of a Nuvio repository (its providers are downloaded
+/// when they are first used); for a Sora module or a Seanime extension, the hosts of its manifest (baseUrl,
+/// searchBaseUrl), of its code address and of the absolute http(s) URLs written in its code. Best effort: a module
+/// can still build other addresses at run time.
 enum ExtensionDomains {
   /// At most this many hosts are collected from a script.
   static let maxHosts = 40
 
   private static let literal = try? NSRegularExpression(pattern: #"https?://[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?"#, options: [.caseInsensitive])
 
-  static func list(_ result: ExtensionLoadResult) -> [String] {
+  /// `manifestURL`: where the manifest came from (a Seanime extension that carries its code: the hosts of that address).
+  static func list(_ result: ExtensionLoadResult, manifestURL: String? = nil) -> [String] {
     switch result.backend {
     case .stremio(let addon):
       guard let host = URL.lenient(addon.base)?.host, !host.isEmpty else { return [] }
       return [host.lowercased()]
     case .sora(let script):
       return moduleDomains(result.manifest, script: script, scriptURL: result.scriptURL)
+    case .seanime(let seanime):
+      return moduleDomains(result.manifest, script: seanime.code, scriptURL: result.scriptURL ?? URL.lenient(manifestURL))
+    case .nuvio(let repository):
+      guard let host = URL.lenient(repository.manifestURL)?.host, !host.isEmpty else { return [] }
+      return [host.lowercased()]
     }
   }
 

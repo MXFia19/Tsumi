@@ -29,12 +29,14 @@ struct ExtensionInstallPreview: Identifiable {
   /// Installed entry it updates in place (same address, or for a Sora module the same name).
   var existingKey: String?
   var installedVersion: String?
-  /// Stremio: the addon server; Sora: the hosts of the manifest and the addresses written in the script.
+  /// Stremio: the addon server; Nuvio: the repository host; Sora / Seanime: the hosts of the manifest and the
+  /// addresses written in the code.
   var domains: [String]
-  /// The module script is downloaded over plain http from a public host.
+  /// The module script (or the Seanime code) is downloaded over plain http from a public host.
   var insecureScript: Bool
 
   var name: String { result.manifest.sourceName.isEmpty ? "Extension" : result.manifest.sourceName }
+  var kind: ExtensionKind { result.kind }
   var isStremio: Bool { result.kind == .stremio }
 }
 
@@ -303,6 +305,8 @@ final class ExtensionManager {
   /// the hosts it says it uses, the installed entry it would update in place, plain http script).
   func previewExtension(_ manifestURL: String) async throws -> ExtensionInstallPreview {
     let result = try await ExtensionLoader.load(manifestURL: manifestURL)
+    // A Nuvio repository given without its manifest.json is kept with it (loaded.url of the desktop app).
+    let manifestURL = result.resolvedManifestURL ?? manifestURL
     let existing = installedExtension(installKey(for: result, url: manifestURL))
     let insecureScript: Bool
     if let scriptURL = result.scriptURL {
@@ -315,7 +319,7 @@ final class ExtensionManager {
       result: result,
       existingKey: existing?.key,
       installedVersion: existing.flatMap { ExtensionJSON.nonEmpty($0.manifest.version) },
-      domains: ExtensionDomains.list(result),
+      domains: ExtensionDomains.list(result, manifestURL: manifestURL),
       insecureScript: insecureScript
     )
   }
@@ -346,8 +350,10 @@ final class ExtensionManager {
     updateNotes[key] = nil
     var config = InstalledExtension(key: key, url: manifestURL, enabled: true, kind: result.kind, manifest: result.manifest)
     if let index = installed.firstIndex(where: { $0.key == key }) {
-      // An update in place keeps the choice made for its results.
+      // An update in place keeps the user's choices: "Link results to AniList / TMDB" of a Sora module, the providers
+      // turned off in a Nuvio repository.
       config.linkResults = installed[index].linkResults
+      config.disabledScrapers = installed[index].disabledScrapers
       installed[index] = config
     } else {
       installed.append(config)
@@ -491,6 +497,23 @@ final class ExtensionManager {
 
   /// Results of the module are matched to an AniList / TMDB title when opened (true when the key is unknown).
   func linksResults(_ key: String) -> Bool { installedExtension(key)?.linkResults ?? true }
+
+  /// setScraperEnabled(key, scraperId, enabled): a provider of a Nuvio repository turned on or off for playback.
+  func setScraperEnabled(_ key: String, scraperId: String, enabled: Bool) {
+    guard let config = installedExtension(key) else { return }
+    var disabled = config.disabledScrapers.filter { $0 != scraperId }
+    if !enabled { disabled.append(scraperId) }
+    setDisabledScrapers(key, disabled)
+  }
+
+  /// Providers of a Nuvio repository turned off (settings import).
+  func setDisabledScrapers(_ key: String, _ scrapers: [String]) {
+    var unique: [String] = []
+    for id in scrapers where !id.isEmpty && !unique.contains(id) { unique.append(id) }
+    guard let index = installed.firstIndex(where: { $0.key == key }), installed[index].disabledScrapers != unique else { return }
+    installed[index].disabledScrapers = unique
+    persist()
+  }
 
   func setDefault(_ key: String) { AppSettings.shared.values.defaultExtension = key }
   func unsetDefault() { AppSettings.shared.values.defaultExtension = nil }

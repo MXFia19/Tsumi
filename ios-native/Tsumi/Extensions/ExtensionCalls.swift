@@ -10,21 +10,20 @@ struct ExtensionLoadResult {
   var allowsLocalNetwork = false
   /// Manifest and script came over https (a script fetched over plain http could have been changed on the way).
   var isSecure = true
-  /// Address the Sora module script was downloaded from (nil for Stremio addons).
+  /// Address the Sora module script (or the Seanime extension code) was downloaded from (nil for Stremio addons).
   var scriptURL: URL?
+  /// Address the manifest was found at when it is not the one given (a Nuvio repository given without its
+  /// manifest.json): the one to keep.
+  var resolvedManifestURL: String?
 
-  var kind: ExtensionKind {
-    switch backend {
-    case .sora: return .sora
-    case .stremio: return .stremio
-    }
-  }
+  var kind: ExtensionKind { backend.kind }
 
   /// Default settings key (`name-version`, like the desktop app); ExtensionManager may add a suffix.
   var key: String { manifest.storageKey }
 }
 
-/// Loads Sora modules (manifest + script) and Stremio addons (manifest only) from a manifest URL. Error messages
+/// Loads Sora modules (manifest + script), Stremio addons (manifest only), Seanime extensions (manifest + code) and
+/// Nuvio repositories (manifest; each provider's code when it is first needed) from a manifest URL. Error messages
 /// only name the host: manifest URLs can carry private tokens.
 enum ExtensionLoader {
   /// Idle timeout of the https attempt of a script published over http (a host that does not serve https at all
@@ -38,23 +37,49 @@ enum ExtensionLoader {
       // The Keychain lost the address (restored from a backup without it): only adding it again helps.
       throw ExtensionFailure("The address of this extension is missing: delete it and add it again")
     }
-    guard let url = URL.lenient(normalized), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+    guard let requested = URL.lenient(normalized), let requestedScheme = requested.scheme?.lowercased(),
+          requestedScheme == "http" || requestedScheme == "https" else {
       throw ExtensionFailure("Failed to load manifest from \(ExtensionURLMask.host(normalized)): Invalid URL")
     }
-    let resolved = url.absoluteString
-    let host = ExtensionURLMask.host(url)
-    let manifestIsLocal = ExtensionNetworkPolicy.isLocal(url)
+    let (json, url) = try await fetchManifest(requested)
+    var result = try await load(json: json, url: url)
+    if url != requested { result.resolvedManifestURL = url.absoluteString }
+    return result
+  }
 
-    let json: Any
+  /// fetchManifest (extension.js): the manifest and the address it came from. A Nuvio repository is often given
+  /// without its manifest.json: when the address itself gives no JSON, the one with manifest.json is tried.
+  private static func fetchManifest(_ url: URL) async throws -> (json: Any, url: URL) {
     do {
       let data = try await fetch(url)
       guard let parsed = ExtensionJSON.parse(data) else {
         throw ExtensionFailure("The manifest is not valid JSON")
       }
-      json = parsed
+      return (parsed, url)
     } catch {
-      if error is CancellationError { throw error }
-      throw ExtensionFailure("Failed to load manifest from \(host): \(error.localizedDescription)")
+      if error is CancellationError || Task.isCancelled { throw CancellationError() }
+      if let withManifest = NuvioSupport.manifestURL(url.absoluteString).flatMap({ URL.lenient($0) }),
+         let data = try? await fetch(withManifest),
+         let object = ExtensionJSON.parse(data) as? [String: Any], NuvioSupport.isManifest(object) {
+        return (object, withManifest)
+      }
+      if Task.isCancelled { throw CancellationError() }
+      throw ExtensionFailure("Failed to load manifest from \(ExtensionURLMask.host(url)): \(error.localizedDescription)")
+    }
+  }
+
+  /// loadExtension once the manifest is there: Seanime, Nuvio, Stremio, then Sora (the order of the desktop app).
+  private static func load(json: Any, url: URL) async throws -> ExtensionLoadResult {
+    let scheme = url.scheme?.lowercased() ?? ""
+    let resolved = url.absoluteString
+    let manifestIsLocal = ExtensionNetworkPolicy.isLocal(url)
+
+    // Seanime extensions carry their code (or its address) in the manifest; Nuvio repositories list providers.
+    if let object = json as? [String: Any], SeanimeSupport.isManifest(object) {
+      return try await SeanimeExtension.load(json: object, manifestURL: url, manifestIsSecure: scheme == "https")
+    }
+    if let object = json as? [String: Any], NuvioSupport.isManifest(object) {
+      return try NuvioRepository.load(json: object, manifestURL: url, manifestIsSecure: scheme == "https")
     }
 
     // Stremio addons have no script: they are queried over HTTP instead.
@@ -72,7 +97,7 @@ enum ExtensionLoader {
     }
 
     guard let object = json as? [String: Any], let manifest = ExtensionManifest(soraJSON: object), let scriptPath = manifest.scriptUrl else {
-      throw ExtensionFailure("Invalid manifest: expected a Sora module (sourceName + scriptUrl) or a Stremio addon")
+      throw ExtensionFailure("Invalid manifest: expected a Sora module (sourceName + scriptUrl), a Stremio addon, a Seanime extension or a Nuvio repository")
     }
     guard let scriptURL = URL(string: scriptPath, relativeTo: url)?.absoluteURL ?? URL.lenient(scriptPath) else {
       throw ExtensionFailure("Failed to load script: Invalid URL")
@@ -122,7 +147,7 @@ enum ExtensionLoader {
   }
 
   /// getExtension: GET (20 MB at most), error on non-2xx ("HTTP 404").
-  private static func fetch(_ url: URL, timeout: TimeInterval = 30) async throws -> Data {
+  static func fetch(_ url: URL, timeout: TimeInterval = 30) async throws -> Data {
     let (data, response) = try await ExtensionHTTP.data(url, timeout: timeout)
     guard (200..<300).contains(response.statusCode) else {
       throw ExtensionFailure("HTTP \(response.statusCode)")
@@ -134,21 +159,45 @@ enum ExtensionLoader {
 /// callExtensionFunction for both kinds of extensions, with the typed parsing the Svelte
 /// components do on the results (`typeof raw === 'string' ? JSON.parse(raw) : raw`).
 enum ExtensionCalls {
-  /// Generic call; Stremio addons only support searchResults / extractEpisodes / extractStreamUrl.
+  /// Generic call; Stremio addons, Seanime extensions and Nuvio repositories only support searchResults /
+  /// extractEpisodes / extractStreamUrl.
   static func call(_ ext: LoadedExtension, _ functionName: String, _ arguments: [Any]) async throws -> Any? {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.call(functionName, arguments: arguments)
     case .sora(let script):
       return try await SoraRuntime.call(script: script, functionName: functionName, arguments: arguments, allowsLocalNetwork: ext.allowsLocalNetwork)
+    case .seanime, .nuvio:
+      // callSeanimeFunction / callNuvioFunction, with the JSON-like results of callStremioFunction.
+      switch functionName {
+      case "searchResults":
+        let title = arguments.first as? String ?? ""
+        let media = arguments.count > 1 ? arguments[1] as? Media : nil
+        return try await searchResults(ext, title: title, media: media).map { ["title": $0.title, "image": $0.image, "href": $0.href] }
+      case "extractEpisodes":
+        return try await extractEpisodes(ext, href: arguments.first as? String ?? "").map { episode -> [String: Any] in
+          var object: [String: Any] = ["number": episode.number, "title": episode.title ?? "", "href": episode.href]
+          object["season"] = episode.season.map { $0 as Any } ?? NSNull()
+          return object
+        }
+      case "extractStreamUrl":
+        return try await extractStream(ext, href: arguments.first as? String ?? "")
+      default:
+        let kind = ext.kind == .seanime ? "Seanime extensions" : "Nuvio repositories"
+        throw ExtensionFailure("\(kind) do not support \(functionName)")
+      }
     }
   }
 
-  /// searchResults(title) — Stremio addons also get the media (they look it up by TMDB id).
+  /// searchResults(title) — Stremio addons, Seanime extensions and Nuvio repositories also get the media (searchArgs).
   static func searchResults(_ ext: LoadedExtension, title: String, media: Media?) async throws -> [ExtensionSearchItem] {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.searchResults(title: title, media: media)
+    case .seanime(let seanime):
+      return try await seanime.searchResults(title: title, media: media, allowsLocalNetwork: ext.allowsLocalNetwork)
+    case .nuvio(let repository):
+      return await repository.searchResults(title: title, media: media)
     case .sora(let script):
       let raw = try await SoraRuntime.call(script: script, functionName: "searchResults", arguments: [title], allowsLocalNetwork: ext.allowsLocalNetwork)
       return try parseSearchItems(raw)
@@ -160,6 +209,10 @@ enum ExtensionCalls {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.extractEpisodes(href: href)
+    case .seanime(let seanime):
+      return try await seanime.extractEpisodes(href: href, allowsLocalNetwork: ext.allowsLocalNetwork)
+    case .nuvio(let repository):
+      return try await repository.extractEpisodes(href: href)
     case .sora(let script):
       let raw = try await SoraRuntime.call(script: script, functionName: "extractEpisodes", arguments: [href], allowsLocalNetwork: ext.allowsLocalNetwork)
       return try parseEpisodes(raw)
@@ -171,6 +224,13 @@ enum ExtensionCalls {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.extractStreamUrl(href: href)
+    case .seanime(let seanime):
+      return try await seanime.extractStream(href: href, allowsLocalNetwork: ext.allowsLocalNetwork)
+    case .nuvio(let repository):
+      // Providers turned off in the settings are not asked.
+      let key = ext.key
+      let disabled = await MainActor.run { ExtensionManager.shared.installed.first { $0.key == key }?.disabledScrapers ?? [] }
+      return try await repository.extractStream(href: href, disabled: disabled, allowsLocalNetwork: ext.allowsLocalNetwork)
     case .sora(let script):
       return try await SoraRuntime.call(script: script, functionName: "extractStreamUrl", arguments: [href], allowsLocalNetwork: ext.allowsLocalNetwork)
     }
@@ -217,10 +277,23 @@ enum ExtensionCalls {
 struct StoredExtensionPayload: Codable, Equatable {
   var script: String?
   var stremioManifest: Data?
+  /// Seanime extensions: their code (TypeScript already stripped) and what getSettings answered.
+  var seanime: StoredSeanime?
+  /// Nuvio repositories: the providers are in the installed manifest; their code is downloaded when needed.
+  var nuvio: Bool?
   /// Written by older versions only; removed by `scrubSecrets`.
   var stremioBase: String?
   var allowsLocalNetwork: Bool?
   var isSecure: Bool?
+}
+
+/// Offline copy of a Seanime extension.
+struct StoredSeanime: Codable, Equatable {
+  var id: String
+  var code: String
+  var userConfig: Data?
+  var episodeServers: [String]
+  var supportsDub: Bool
 }
 
 /// Payload files. Every read and write runs on one serial queue, in order: writes (scripts can weigh MBs) and the
@@ -262,6 +335,16 @@ enum ExtensionPayloadStore {
       payload.script = script
     case .stremio:
       payload.stremioManifest = result.stremioManifestData
+    case .seanime(let seanime):
+      payload.seanime = StoredSeanime(
+        id: seanime.id,
+        code: seanime.code,
+        userConfig: seanime.userConfig,
+        episodeServers: seanime.episodeServers,
+        supportsDub: seanime.supportsDub
+      )
+    case .nuvio:
+      payload.nuvio = true
     }
     payload.allowsLocalNetwork = result.allowsLocalNetwork
     payload.isSecure = result.isSecure
@@ -292,6 +375,20 @@ enum ExtensionPayloadStore {
     let secure = payload.isSecure ?? (manifestURL?.scheme?.lowercased() == "https")
     if let script = payload.script {
       return LoadedExtension(key: key, manifest: config.manifest, backend: .sora(script: script), allowsLocalNetwork: local, isSecure: secure)
+    }
+    if let stored = payload.seanime {
+      let seanime = SeanimeExtension(
+        id: stored.id,
+        code: stored.code,
+        userConfig: stored.userConfig,
+        episodeServers: stored.episodeServers,
+        supportsDub: stored.supportsDub
+      )
+      return LoadedExtension(key: key, manifest: config.manifest, backend: .seanime(seanime), allowsLocalNetwork: local, isSecure: secure)
+    }
+    if payload.nuvio == true, let scrapers = config.manifest.nuvioScrapers, !config.url.isEmpty {
+      let repository = NuvioRepository(manifestURL: StremioAddon.normalizeManifestURL(config.url), scrapers: scrapers)
+      return LoadedExtension(key: key, manifest: config.manifest, backend: .nuvio(repository), allowsLocalNetwork: local, isSecure: secure)
     }
     let base = config.url.isEmpty ? payload.stremioBase : StremioAddon.baseURL(forManifest: config.url)
     if let raw = payload.stremioManifest, let base, !base.isEmpty,

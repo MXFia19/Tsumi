@@ -140,9 +140,9 @@ async function tmdbFromImdb (imdbId, tmdbType) {
 
 /**
  * What Tsumi knows about a title: its TMDB id and, for AniList anime, which
- * TMDB/TVDB season the AniList entry corresponds to (and the episode offset).
+ * TMDB/TVDB season the AniList entry corresponds to (and the episode offset). Also used by Nuvio repositories.
  */
-function resolveMediaIds (media) {
+export function resolveMediaIds (media) {
   if (!media) return null
   let tmdbType = media.format === 'MOVIE' ? 'movie' : 'tv'
   let tmdbId = media.idTmdb || (typeof media.id === 'string' && media.id.startsWith('tmdb-') ? Number(media.id.slice(5)) : null)

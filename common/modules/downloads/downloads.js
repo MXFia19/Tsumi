@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner'
 import { IPC, ELECTRON } from '@/modules/bridge.js'
 import { SUPPORTS } from '@/modules/support.js'
 import { settings } from '@/modules/settings.js'
-import { extensionManager, callExtensionFunction } from '@/modules/extension.js'
+import { extensionManager, callExtensionFunction, searchArgs } from '@/modules/extension.js'
 import { parseStreamResponse } from '@/modules/streaming.js'
 import { sessionServer } from '@/modules/session.js'
 import { anilistClient } from '@/modules/anilist.js'
@@ -212,7 +212,7 @@ export async function resolveFreshStream (media, episode, source) {
   let resultTitle = ext.key === source?.extensionKey ? source?.title : null
   if (!href) {
     const title = anilistClient.title(media)
-    const results = parseList(await callExtensionFunction(ext, 'searchResults', title, ...(ext.type === 'stremio' ? [media] : [])))
+    const results = parseList(await callExtensionFunction(ext, 'searchResults', ...searchArgs(ext, title, media)))
     const best = bestResult(results, title)
     if (!best?.href) throw new FinalError(`${title} was not found on ${extensionName}.`)
     href = best.href

@@ -2,7 +2,8 @@
   import { settings } from '@/modules/settings.js'
   import {
     extensionManager,
-    callExtension
+    callExtension,
+    searchArgs
   } from '@/modules/extension.js'
   import { sessionServer } from '@/modules/session.js'
   import { shareNowPlaying } from '@/routes/w2g/components/session.js'
@@ -201,7 +202,7 @@
       callExtension(
         ext,
         'searchResults',
-        [title, ...(ext.type === 'stremio' ? [forSearch?.media] : [])],
+        searchArgs(ext, title, forSearch?.media),
         { signal }
       )
         .then((raw) => {

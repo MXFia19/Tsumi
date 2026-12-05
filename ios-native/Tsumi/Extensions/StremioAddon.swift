@@ -572,16 +572,14 @@ struct StremioAddon: Hashable {
     return joined.isEmpty ? "Server \(index + 1)" : joined
   }
 
-  /// pickSubtitle: French first, else the first subtitle.
+  /// pickStremioSubtitle (extensionUtils.js): only a subtitle in the Preferred Subtitle Language (another one would
+  /// also block the automatic online subtitles); none when the setting is None.
   static func pickSubtitle(_ subtitles: Any?) -> String? {
-    guard let list = subtitles as? [Any], !list.isEmpty else { return nil }
-    let objects = list.compactMap { $0 as? [String: Any] }
-    let french = objects.first { subtitle in
-      let lang = ExtensionJSON.string(subtitle["lang"]) ?? ""
-      return lang.range(of: "^(fr|fre|fra|french)", options: [.regularExpression, .caseInsensitive]) != nil
+    let list = (subtitles as? [Any] ?? []).compactMap { $0 as? [String: Any] }.compactMap { subtitle -> [String: String]? in
+      guard let url = subtitle["url"] as? String, !url.isEmpty else { return nil }
+      return ["url": url, "lang": ProviderRuntime.jsString(subtitle["lang"]) ?? "", "label": ProviderRuntime.jsString(subtitle["label"]) ?? ""]
     }
-    let chosen = french ?? (list.first as? [String: Any])
-    return ExtensionJSON.truthyString(chosen?["url"])
+    return ProviderSubtitles.preferred(list)
   }
 
   /// extractStreamUrl(ext, href): `{ streams: [{ title, streamUrl, headers }], subtitles }` for parseStreamResponse.

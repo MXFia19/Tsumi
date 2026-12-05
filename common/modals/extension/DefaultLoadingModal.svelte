@@ -1,7 +1,7 @@
 <script context='module'>
   import { modal } from '@/modules/navigation.js'
   import { settings } from '@/modules/settings.js'
-  import { extensionManager, callExtension } from '@/modules/extension.js'
+  import { extensionManager, callExtension, searchArgs } from '@/modules/extension.js'
   import { sessionServer } from '@/modules/session.js'
   import { shareNowPlaying } from '@/routes/w2g/components/session.js'
   import { anilistClient } from '@/modules/anilist.js'
@@ -175,11 +175,11 @@
 
     try {
       statusText = 'Searching...'
-      // Stremio addons look the title up by its TMDB id, so they get the media too.
+      // Stremio addons, Seanime extensions and Nuvio repositories look the title up with the media, so they get it too.
       const raw = await callExtension(
         defaultExt,
         'searchResults',
-        [title, ...(defaultExt.type === 'stremio' ? [capturedMedia] : [])],
+        searchArgs(defaultExt, title, capturedMedia),
         { signal }
       )
       if (!active()) return

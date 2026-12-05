@@ -4,10 +4,23 @@ import Foundation
 // Everything here is a plain value type so it can travel between the main actor and the
 // background tasks that run extensions.
 
-/// Kind of extension: a Sora JavaScript module or a Stremio addon (extension.js `type`).
+/// Kind of extension (extension.js `type`): a Sora JavaScript module, a Stremio addon, a Seanime online streaming
+/// provider or a Nuvio provider repository.
 enum ExtensionKind: String, Codable, Hashable {
   case sora
   case stremio
+  case seanime
+  case nuvio
+
+  /// EXTENSION_KIND_LABELS (extensionUtils.js).
+  var label: String {
+    switch self {
+    case .sora: return "Sora module"
+    case .stremio: return "Stremio addon"
+    case .seanime: return "Seanime extension"
+    case .nuvio: return "Nuvio repository"
+    }
+  }
 }
 
 /// Manifest shown in the settings. Sora manifests are kept as-is (sourceName, iconUrl, version,
@@ -29,6 +42,10 @@ struct ExtensionManifest: Codable, Hashable {
   var asyncJS: Bool?
   var softsub: Bool?
   var stremioId: String?
+  /// Seanime extensions: the extension id (normalizeSeanimeManifest).
+  var seanimeId: String?
+  /// Nuvio repositories: the providers this app can run (normalizeNuvioManifest).
+  var nuvioScrapers: [NuvioScraper]?
 
   /// Sora module manifest; nil when sourceName or scriptUrl is missing
   /// ("Invalid manifest: expected a Sora module (sourceName + scriptUrl) or a Stremio addon").
@@ -77,6 +94,38 @@ struct ExtensionManifest: Codable, Hashable {
     stremioId = manifest.id
   }
 
+  /// normalizeSeanimeManifest (providerutils.js).
+  init(seanime json: [String: Any]) {
+    let id = json["id"] as? String ?? ""
+    sourceName = ExtensionJSON.truthyString(json["name"]) ?? id
+    iconUrl = ExtensionJSON.truthyString(json["icon"])
+    version = ExtensionJSON.truthyString(json["version"]) ?? "0.0.0"
+    description = ExtensionJSON.truthyString(json["description"]) ?? ""
+    author = ExtensionJSON.truthyString(json["author"]) ?? ""
+    language = ExtensionJSON.truthyString(json["lang"])
+    streamType = "Seanime"
+    seanimeId = id
+  }
+
+  /// normalizeNuvioManifest (providerutils.js), with the providers that run on this platform.
+  init(nuvio json: [String: Any], platforms: [String] = NuvioSupport.platforms) {
+    sourceName = ExtensionJSON.truthyString(json["name"]) ?? "Nuvio repository"
+    iconUrl = ExtensionJSON.truthyString(json["logo"]) ?? ExtensionJSON.truthyString(json["icon"])
+    version = ExtensionJSON.truthyString(json["version"]) ?? "0.0.0"
+    description = ExtensionJSON.truthyString(json["description"]) ?? ""
+    author = ExtensionJSON.truthyString(json["author"]) ?? ""
+    streamType = "Nuvio"
+    nuvioScrapers = NuvioSupport.scrapers(json, platforms: platforms)
+  }
+
+  /// extensionKind (extensionUtils.js): what kind of extension this manifest belongs to.
+  var kind: ExtensionKind {
+    if stremioId != nil { return .stremio }
+    if seanimeId != nil { return .seanime }
+    if nuvioScrapers != nil { return .nuvio }
+    return .sora
+  }
+
   /// Settings key: `${manifest.sourceName}-${manifest.version}` (JS prints "undefined" when the version is missing).
   var storageKey: String { "\(sourceName)-\(version ?? "undefined")" }
 
@@ -94,12 +143,14 @@ struct InstalledExtension: Codable, Identifiable, Hashable {
   /// module page as it is (false: modules that are not anime, shows or movies). Stored only when false, like PC
   /// (`linkResults` absent = true), so the settings of either app round-trip.
   var linkResults: Bool = true
+  /// Nuvio repositories: providers turned off in the settings (ids). Stored only when some are, like PC.
+  var disabledScrapers: [String] = []
 
   var id: String { key }
   var displayName: String { manifest.sourceName.isEmpty ? key : manifest.sourceName }
 
   enum CodingKeys: String, CodingKey {
-    case key, url, enabled, kind, manifest, linkResults
+    case key, url, enabled, kind, manifest, linkResults, disabledScrapers
   }
 }
 
@@ -113,6 +164,7 @@ extension InstalledExtension {
     kind = try container.decode(ExtensionKind.self, forKey: .kind)
     manifest = try container.decode(ExtensionManifest.self, forKey: .manifest)
     linkResults = (try? container.decodeIfPresent(Bool.self, forKey: .linkResults)) ?? true
+    disabledScrapers = (try? container.decodeIfPresent([String].self, forKey: .disabledScrapers)) ?? []
   }
 
   func encode(to encoder: Encoder) throws {
@@ -123,6 +175,7 @@ extension InstalledExtension {
     try container.encode(kind, forKey: .kind)
     try container.encode(manifest, forKey: .manifest)
     if !linkResults { try container.encode(false, forKey: .linkResults) }
+    if !disabledScrapers.isEmpty { try container.encode(disabledScrapers, forKey: .disabledScrapers) }
   }
 }
 
@@ -132,6 +185,17 @@ struct LoadedExtension: Identifiable {
   enum Backend {
     case sora(script: String)
     case stremio(StremioAddon)
+    case seanime(SeanimeExtension)
+    case nuvio(NuvioRepository)
+
+    var kind: ExtensionKind {
+      switch self {
+      case .sora: return .sora
+      case .stremio: return .stremio
+      case .seanime: return .seanime
+      case .nuvio: return .nuvio
+      }
+    }
   }
 
   var key: String
@@ -147,12 +211,7 @@ struct LoadedExtension: Identifiable {
   var displayName: String { manifest.sourceName.isEmpty ? key : manifest.sourceName }
   var iconURL: URL? { manifest.iconURL }
 
-  var kind: ExtensionKind {
-    switch backend {
-    case .sora: return .sora
-    case .stremio: return .stremio
-    }
-  }
+  var kind: ExtensionKind { backend.kind }
 
   var stremioAddon: StremioAddon? {
     if case .stremio(let addon) = backend { return addon }

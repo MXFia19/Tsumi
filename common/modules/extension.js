@@ -5,6 +5,9 @@ import { isStremioManifest, loadStremioAddon, callStremioFunction, normalizeMani
 import { runSandboxed, abortError } from '@/modules/sandbox/sandbox.js'
 import { checkModuleUrl, checkManifestUrl, isLocalUrl, maskUrl, moduleDomains, readCapped, scriptUrlCandidates } from '@/modules/sandbox/network.js'
 import { installKey, shortHash } from '@/modules/extensionUtils.js'
+import { isSeanimeManifest, isNuvioManifest, nuvioManifestUrl } from '@/modules/providers/providerutils.js'
+import { loadSeanimeExtension, callSeanimeFunction } from '@/modules/providers/seanime.js'
+import { loadNuvioRepository, callNuvioFunction } from '@/modules/providers/nuvio.js'
 import Debug from 'debug'
 
 const debug = Debug('ui:extension:manager')
@@ -122,17 +125,25 @@ function plainArgs (args) {
   })
 }
 
-function runModule (extension, functionName, args, signal) {
+/**
+ * Runs `functionName(...args)` of `script` in the module sandbox, with the network rules of `extension`. Seanime and
+ * Nuvio extensions run their own scripts (runtime + provider code) through it.
+ */
+function runScript (extension, script, functionName, args, { signal, timeout = EXTENSION_TIMEOUT } = {}) {
   const policy = modulePolicy(extension)
   return runSandboxed({
-    script: extension.script,
+    script,
     functionName,
     args: plainArgs(args),
-    timeout: EXTENSION_TIMEOUT,
+    timeout,
     signal,
     onRequest: (request, requestSignal) => moduleRequest(request, requestSignal, policy),
     log: (...messages) => debug(`[${extension.manifest?.sourceName || extension.key || 'module'}]`, ...messages)
   })
+}
+
+function runModule (extension, functionName, args, signal) {
+  return runScript(extension, extension.script, functionName, args, { signal })
 }
 
 /** Runs a function of a module script in the sandbox (no local network access). */
@@ -151,15 +162,32 @@ function raceSignal (promise, signal) {
   })
 }
 
-export async function loadExtension (manifestUrl) {
-  const resolvedManifestUrl = checkManifestUrl(normalizeManifestUrl(manifestUrl))
-
-  // Errors show the host only: Stremio manifest URLs often carry the user's configuration or a private token.
-  let manifest
+/** The manifest at `url`; a Nuvio repository address without its manifest.json gets it added (as Nuvio does). */
+async function fetchManifest (url) {
   try {
-    manifest = JSON.parse(await getText(resolvedManifestUrl))
+    return { manifest: JSON.parse(await getText(url)), url }
   } catch (error) {
-    throw new Error(`Failed to load the manifest from ${maskUrl(resolvedManifestUrl)}: ${error.message}`)
+    const withManifest = nuvioManifestUrl(url)
+    if (withManifest) {
+      try {
+        const manifest = JSON.parse(await getText(withManifest))
+        if (isNuvioManifest(manifest)) return { manifest, url: withManifest }
+      } catch {}
+    }
+    // Errors show the host only: Stremio manifest URLs often carry the user's configuration or a private token.
+    throw new Error(`Failed to load the manifest from ${maskUrl(url)}: ${error.message}`)
+  }
+}
+
+export async function loadExtension (manifestUrl) {
+  const { manifest, url: resolvedManifestUrl } = await fetchManifest(checkManifestUrl(normalizeManifestUrl(manifestUrl)))
+
+  // Seanime extensions carry their code (or its address) in the manifest; Nuvio repositories list providers.
+  if (isSeanimeManifest(manifest)) {
+    return loadSeanimeExtension({ manifestUrl: resolvedManifestUrl, manifest, getText, run: runScript })
+  }
+  if (isNuvioManifest(manifest)) {
+    return loadNuvioRepository({ manifestUrl: resolvedManifestUrl, manifest })
   }
 
   // Stremio addons have no script: they are queried over HTTP instead.
@@ -168,7 +196,7 @@ export async function loadExtension (manifestUrl) {
   }
 
   if (!manifest || !manifest.sourceName || !manifest.scriptUrl) {
-    throw new Error('Invalid manifest: expected a Sora module (sourceName + scriptUrl) or a Stremio addon')
+    throw new Error('Invalid manifest: expected a Sora module (sourceName + scriptUrl), a Stremio addon, a Seanime extension or a Nuvio repository')
   }
 
   // http(s) only, https first (scriptUrlCandidates).
@@ -186,7 +214,8 @@ export async function loadExtension (manifestUrl) {
 
 /**
  * Calls a function of an extension. Sora modules run in the sandbox (sandbox/sandbox.js); Stremio addons are plain
- * HTTP requests. `signal` stops the call (the module's worker is terminated).
+ * HTTP requests; Seanime extensions and Nuvio providers run in the sandbox through their adapters
+ * (providers/seanime.js, providers/nuvio.js). `signal` stops the call (the module's worker is terminated).
  * @param {any} extension
  * @param {string} functionName
  * @param {any[]} [args]
@@ -196,6 +225,12 @@ export async function callExtension (extension, functionName, args = [], { signa
   if (signal?.aborted) throw abortError()
   if (extension?.type === 'stremio') {
     return raceSignal(callStremioFunction(extension, functionName, ...args), signal)
+  }
+  if (extension?.type === 'seanime') {
+    return raceSignal(callSeanimeFunction(extension, functionName, args, { signal, run: runScript }), signal)
+  }
+  if (extension?.type === 'nuvio') {
+    return raceSignal(callNuvioFunction(extension, functionName, args, { signal, run: runScript, getText }), signal)
   }
 
   if (!extension?.script) {
@@ -224,15 +259,24 @@ export function callExtensionFunction (extension, functionName, ...args) {
   return callExtension(extension, functionName, args)
 }
 
+/** searchResults arguments: Stremio, Seanime and Nuvio extensions look the title up with the media itself. */
+export function searchArgs (extension, title, media) {
+  return extension?.type === 'stremio' || extension?.type === 'seanime' || extension?.type === 'nuvio' ? [title, media] : [title]
+}
+
 /** Hosts an extension says it contacts, shown before installing it. */
 function extensionDomains (loaded) {
-  if (loaded.type === 'stremio') {
+  const hostOf = (url) => {
     try {
-      return [new URL(loaded.stremio.base).hostname]
+      return [new URL(url).hostname]
     } catch {
       return []
     }
   }
+  if (loaded.type === 'stremio') return hostOf(loaded.stremio.base)
+  // The repository only: its providers are downloaded when they are first used.
+  if (loaded.type === 'nuvio') return hostOf(loaded.url)
+  if (loaded.type === 'seanime') return moduleDomains(null, loaded.seanime.code, loaded.scriptUrl || loaded.url)
   return moduleDomains(loaded.manifest, loaded.script, loaded.scriptUrl)
 }
 
@@ -241,6 +285,14 @@ function sameManifestUrl (a, b) {
     return checkManifestUrl(normalizeManifestUrl(a)) === checkManifestUrl(normalizeManifestUrl(b))
   } catch {
     return false
+  }
+}
+
+function keptChoices (config) {
+  if (!config) return {}
+  return {
+    ...(typeof config.linkResults === 'boolean' ? { linkResults: config.linkResults } : {}),
+    ...(Array.isArray(config.disabledScrapers) ? { disabledScrapers: config.disabledScrapers } : {})
   }
 }
 
@@ -274,7 +326,7 @@ class ExtensionManager {
   /** Settings key for a loaded extension: the entry it updates, else a new key (installKey, same scheme as iOS). */
   keyFor (loaded, addressHash) {
     return installKey(
-      { type: loaded.type === 'stremio' ? 'stremio' : 'sora', name: loaded.manifest?.sourceName, version: loaded.manifest?.version, url: loaded.url, addressHash },
+      { type: loaded.type || 'sora', name: loaded.manifest?.sourceName, version: loaded.manifest?.version, url: loaded.url, addressHash },
       Object.entries(settings.value.extensions || {}),
       sameManifestUrl
     )
@@ -314,8 +366,9 @@ class ExtensionManager {
           url: loaded.url,
           enabled: true,
           manifest: loaded.manifest,
-          // An update of an installed module keeps "Link results to AniList / TMDB".
-          ...(typeof settings.value.extensions?.[key]?.linkResults === 'boolean' ? { linkResults: settings.value.extensions[key].linkResults } : {})
+          // An update keeps the user's choices: "Link results to AniList / TMDB" of a Sora module, the providers turned
+          // off in a Nuvio repository.
+          ...keptChoices(settings.value.extensions?.[key])
         }
       }
     })
@@ -375,6 +428,23 @@ class ExtensionManager {
           ...settings.value.extensions[key],
           linkResults: !!link
         }
+      }
+    })
+    this.notify()
+  }
+
+  /** A provider of a Nuvio repository turned on / off (Settings > Extensions). */
+  setScraperEnabled (key, scraperId, enabled) {
+    const config = settings.value.extensions?.[key]
+    if (!config) return
+    const disabled = new Set(Array.isArray(config.disabledScrapers) ? config.disabledScrapers : [])
+    if (enabled) disabled.delete(scraperId)
+    else disabled.add(scraperId)
+    settings.set({
+      ...settings.value,
+      extensions: {
+        ...settings.value.extensions,
+        [key]: { ...config, disabledScrapers: [...disabled] }
       }
     })
     this.notify()
@@ -527,6 +597,7 @@ export const manager = {
   removeExtension: (key) => extensionManager.removeExtension(key),
   toggleExtension: (key, enabled) => extensionManager.toggleExtension(key, enabled),
   setLinkResults: (key, link) => extensionManager.setLinkResults(key, link),
+  setScraperEnabled: (key, scraperId, enabled) => extensionManager.setScraperEnabled(key, scraperId, enabled),
   setDefault: (key) => extensionManager.setDefault(key),
   unsetDefault: () => extensionManager.unsetDefault(),
   setStar: (key) => extensionManager.setStar(key),
