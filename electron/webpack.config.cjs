@@ -58,7 +58,8 @@ module.exports = [
       // Missing: the app shows "Trakt is not available in this build". No client secret: the sign-in uses PKCE.
       new DefinePlugin({
         __TRAKT_CLIENT_ID__: JSON.stringify(process.env.TRAKT_CLIENT_ID?.trim() || ''),
-        __SIMKL_CLIENT_ID__: JSON.stringify(process.env.SIMKL_CLIENT_ID?.trim() || '')
+        __SIMKL_CLIENT_ID__: JSON.stringify(process.env.SIMKL_CLIENT_ID?.trim() || ''),
+        __MDBLIST_CLIENT_ID__: JSON.stringify(process.env.MDBLIST_CLIENT_ID?.trim() || '')
       })
     ],
     mode,

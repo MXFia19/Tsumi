@@ -11,6 +11,8 @@ on:
         required: false
       SIMKL_CLIENT_ID:
         required: false
+      MDBLIST_CLIENT_ID:
+        required: false
   push:
     branches:
       - 'main'
@@ -113,6 +115,7 @@ jobs:
           NODE_ENV: production
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          MDBLIST_CLIENT_ID: ${{ secrets.MDBLIST_CLIENT_ID }}
         run: pnpm run web:build
       # electron-builder is called directly: "pnpm run build -- <args>" would forward
       # a literal "--" and electron-builder would ignore the options after it.
