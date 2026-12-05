@@ -8,7 +8,7 @@ import { providerRuntime } from './runtimesources.js'
 import { providerScript } from './providerscript.js'
 import {
   DESKTOP_PLATFORMS, normalizeNuvioManifest, nuvioCodeUrl, nuvioScrapersFor, nuvioMediaType, nuvioStreams, eachLimited,
-  encodeProviderRef, decodeProviderRef
+  encodeProviderRef, decodeProviderRef, aniZipMediaIds
 } from './providerutils.js'
 import Debug from 'debug'
 
@@ -60,8 +60,21 @@ function scraperCode (ext, scraper, getText) {
   return promise
 }
 
-function searchResults (ext, title, media) {
+/** TMDB ids of a title: the AniList -> TMDB mapping Stremio addons use, then ani.zip when that one has none (or is down). */
+async function mediaIds (media) {
   const ids = resolveMediaIds(media)
+  if (ids || !media || media.isTmdb || !Number.isInteger(Number(media.id))) return ids
+  try {
+    const { getAniMappings } = await import('@/modules/anime/anime.js')
+    return aniZipMediaIds(media, await getAniMappings(media.id))
+  } catch (error) {
+    debug('ani.zip mapping failed', media.id, error)
+    return null
+  }
+}
+
+async function searchResults (ext, title, media) {
+  const ids = await mediaIds(media)
   // Providers look titles up by TMDB id only: a title Tsumi cannot map to TMDB has no result here.
   if (!ids) return []
   return [{

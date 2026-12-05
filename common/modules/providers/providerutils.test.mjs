@@ -5,7 +5,8 @@ import {
   encodeProviderRef, decodeProviderRef, isSeanimeManifest, seanimeProblem, normalizeSeanimeManifest, seasonSynonyms,
   seanimeMedia, seanimeQueries, seanimeYear, seanimeResults, seanimeEpisodes, qualityRank, pickProviderSubtitle,
   seanimeStreams, applyStoreChanges, isNuvioManifest, nuvioManifestUrl, nuvioCodeUrl, normalizeNuvioType, nuvioScrapers,
-  normalizeNuvioManifest, nuvioScrapersFor, nuvioMediaType, nuvioStreamTitle, nuvioStreams, eachLimited, DESKTOP_PLATFORMS
+  normalizeNuvioManifest, nuvioScrapersFor, nuvioMediaType, nuvioStreamTitle, nuvioStreams, eachLimited, DESKTOP_PLATFORMS,
+  aniZipMediaIds
 } from './providerutils.js'
 
 let passed = 0
@@ -187,6 +188,22 @@ await test('Nuvio streams: titles, http(s) only, each link once, subtitles in th
   ])
   assert.equal(result.subtitles, 'https://s/en.vtt')
   assert.equal(nuvioStreams(answers, () => null).subtitles, null)
+})
+
+await test('ani.zip TMDB ids: season and offset of the first episode, every season for a series across seasons', () => {
+  const episodes = (list) => Object.fromEntries(list.map(([number, season, episode]) => [String(number), { seasonNumber: season, episodeNumber: episode }]))
+  // Frieren: TMDB id as a string, season 1 from episode 1.
+  assert.deepEqual(aniZipMediaIds({ episodes: 28 }, { mappings: { themoviedb_id: '209867', type: 'TV' }, episodes: episodes([[1, 1, 1], [28, 1, 28]]) }), { tmdbId: 209867, tmdbType: 'tv', season: 1, offset: 0 })
+  // A second cour numbered on from the first one in TVDB: same season, offset 12.
+  assert.deepEqual(aniZipMediaIds({ episodes: 12 }, { mappings: { themoviedb_id: 1 }, episodes: episodes([[1, 1, 13], [12, 1, 24]]) }), { tmdbId: 1, tmdbType: 'tv', season: 1, offset: 12 })
+  // One Piece: the last episode is in another season, so every episode is listed (its count from ani.zip while airing).
+  assert.deepEqual(aniZipMediaIds({ episodes: null }, { mappings: { themoviedb_id: 37854 }, episodeCount: 1100, episodes: episodes([[1, 1, 1], [1100, 22, 12]]) }), { tmdbId: 37854, tmdbType: 'tv', season: null, offset: 0 })
+  // Movies, no TMDB id, no numbering.
+  assert.deepEqual(aniZipMediaIds({ format: 'MOVIE' }, { mappings: { themoviedb_id: 5, type: 'TV' } }), { tmdbId: 5, tmdbType: 'movie', season: null, offset: 0 })
+  assert.deepEqual(aniZipMediaIds({}, { mappings: { themoviedb_id: 6, type: 'MOVIE' } }), { tmdbId: 6, tmdbType: 'movie', season: null, offset: 0 })
+  assert.equal(aniZipMediaIds({}, { mappings: { themoviedb_id: null, thetvdb_id: 424536 } }), null)
+  assert.equal(aniZipMediaIds({}, null), null)
+  assert.deepEqual(aniZipMediaIds({ episodes: 10 }, { mappings: { themoviedb_id: 7 }, episodes: {} }), { tmdbId: 7, tmdbType: 'tv', season: null, offset: 0 })
 })
 
 await test('eachLimited: at most `limit` at once, stops picking new items when stopped', async () => {

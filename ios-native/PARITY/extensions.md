@@ -16,16 +16,17 @@ Status: **done** = same behavior; **partial** = works, with the gap described;
 wired in `UI/Shell/AppWiring.swift` and `UI/Shell/ShellPlayback.swift` and now count as done.
 
 Updated 2026-11-14 for the audit items L16, L19-L26 (`PARITY/AUDIT.md`); 2026-12-05 for Seanime extensions and
-Nuvio repositories (section 10) and the Stremio subtitle choice (2.37).
+Nuvio repositories (section 10) and the Stremio subtitle choice (2.37), then for the requests of Seanime extensions
+through Seanime's own proxy (10.21) and the ani.zip fallback of Nuvio searches (10.16).
 
 ## Summary
 
 | Status | Count |
 |---|---|
-| done | 199 |
+| done | 200 |
 | partial | 6 |
 | n.a. | 8 |
-| **total** | **213** |
+| **total** | **214** |
 
 ## 1. `modules/extension.js` (Sora runtime + extension manager)
 
@@ -288,11 +289,12 @@ Both apps run the same provider runtime (`common/modules/providers/runtime/`: `p
 | 10.13 | Extension usable when the launch reload fails | `StoredSeanime` in `ExtensionPayloadStore` (code + settings); Nuvio: the providers come from the installed manifest | done (explicit offline copy, like 1.42) |
 | 10.14 | `nuvioScrapers`: unique ids, `enabled: false` left out, platform tags (`desktop` / `windows` / `electron` on PC, `ios` on iPhone), errors when none remains | `NuvioSupport.scrapers`, `ExtensionManifest(nuvio:)`, `NuvioRepository.load` | done |
 | 10.15 | `nuvioCodeUrl`; a provider's code is downloaded when first needed (https first), kept for the session, tried again after a failure | `NuvioSupport.codeURL`, `NuvioRepository.scraperCode` | done |
-| 10.16 | `searchResults`: the TMDB id of `resolveMediaIds` (AniList season / offset), no result without one | `NuvioRepository.searchResults` | done |
+| 10.16 | `searchResults`: the TMDB id of `resolveMediaIds` (AniList season / offset), then ani.zip when animap has none (`aniZipMediaIds`: season / offset of the first episode, every season when the last episode is in another one), no result without one | `NuvioRepository.searchResults`, `NuvioSupport.aniZipIds` | done |
 | 10.17 | `extractEpisodes`: TMDB seasons without specials, the AniList entry's season renumbered after the offset | `NuvioRepository.extractEpisodes` | done |
 | 10.18 | `extractStreamUrl`: providers of the type minus the ones turned off, 6 at a time, 60 s each, 20 s once streams exist / 90 s at most, `series` media type when declared, http(s) only, each URL once, headers / proxy headers, titles (`nuvioStreamTitle`), subtitle in the preferred language only | `NuvioRepository.extractStream`, `NuvioSupport.streams` | done |
 | 10.19 | Settings: kind label and provider count, sites title / note per kind, Nuvio providers list with a switch each (`setScraperEnabled`), an update keeps them, settings import / export carry `disabledScrapers` | `ExtensionSettingsView.previewCard` / `nuvioProvidersRow`, `ExtensionManager.setScraperEnabled` / `setDisabledScrapers`, `ShellAppSettingsView.importExtensions` | done |
 | 10.20 | `installKey`: only Sora modules match an installed entry by name | `ExtensionManager.installKey` | done |
+| 10.21 | Seanime `fetch` of an address of Seanime's own proxy (`127.0.0.1:43211/api/v1/proxy?url=&headers=`): the address itself, a GET with the headers of the address, the request's Range, Accept / User-Agent by default (`runtime/providers.js` `__tsumiSeanimeProxied`) | same script (bundled `runtime/`) | done |
 
 ## Public API used by the app
 

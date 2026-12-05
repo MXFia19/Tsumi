@@ -120,6 +120,39 @@ class Provider {
   assert.equal(post.headers['Content-Type'], 'application/json')
 })
 
+await test("Seanime: requests through Seanime's own proxy (127.0.0.1:43211/api/v1/proxy) go to the address itself", async () => {
+  routes.set('https://site.example/page?id=1&x=2', { body: 'proxied page' })
+  const code = `
+class Provider {
+  getSettings () { return { episodeServers: [], supportsDub: false } }
+  async search () {
+    const proxy = 'http://127.0.0.1:43211/api/v1/proxy?url='
+    const target = encodeURIComponent('https://site.example/page?id=1&x=2')
+    const page = await fetch(proxy + target, { method: 'POST', body: 'dropped', headers: { 'User-Agent': 'Own', Range: 'bytes=0-9' } })
+    const withHeaders = await fetch('http://localhost:43211/api/v1/proxy?url=' + target + '&headers=' + encodeURIComponent(JSON.stringify({ Referer: 'https://ref.example/', Host: 'other.example', Connection: 'close' })))
+    let bad = null
+    try { await fetch(proxy + target + '&headers=%7Bnot') } catch (error) { bad = error.message }
+    return [page.text(), page.url, withHeaders.ok, bad]
+  }
+}`
+  const before = requests.length
+  const answer = await seanime(code, 'search', { query: 'x' })
+  assert.deepEqual(answer.value.slice(0, 3), ['proxied page', 'https://site.example/page?id=1&x=2', true])
+  assert.match(answer.value[3], /not valid JSON/)
+  const sent = requests.slice(before)
+  assert.equal(sent.length, 2, 'an address with bad headers is not requested')
+  // Like Seanime's proxy: a GET, the request's own headers dropped but its Range, Accept and User-Agent by default.
+  assert.equal(sent[0].url, 'https://site.example/page?id=1&x=2')
+  assert.equal(sent[0].method, 'GET')
+  assert.equal(sent[0].body, null)
+  assert.equal(sent[0].headers.Range, 'bytes=0-9')
+  assert.equal(sent[0].headers.Accept, '*/*')
+  assert.match(sent[0].headers['User-Agent'], /Chrome\/132/)
+  // The headers of the address, without the ones that proxy never sends.
+  assert.deepEqual(Object.keys(sent[1].headers).sort(), ['Accept', 'Referer', 'User-Agent'])
+  assert.equal(sent[1].headers.Referer, 'https://ref.example/')
+})
+
 await test('Seanime: CryptoJS AES with an iv matches OpenSSL AES-CBC (key hashed when not 16/24/32 bytes)', async () => {
   const key = 'not-a-standard-length-key'
   const iv = randomBytes(16)

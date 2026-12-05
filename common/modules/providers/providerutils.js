@@ -264,6 +264,28 @@ export function nuvioMediaType (scraper, type, season, episode) {
 
 const firstLine = (text) => String(text || '').split('\n').map(line => line.trim()).find(Boolean) || ''
 
+/**
+ * TMDB id of an AniList entry from its ani.zip mappings, for when the AniList -> TMDB mapping Stremio addons use
+ * (animap) has none or is down. Its season and episode offset come from the TVDB numbering of its first episode, kept
+ * only when its last episode is in that season too: a long series numbered across seasons (One Piece...) lists every
+ * episode instead.
+ * @returns {{ tmdbId: number, tmdbType: 'tv' | 'movie', season: number | null, offset: number } | null}
+ */
+export function aniZipMediaIds (media, aniZip) {
+  const tmdbId = Number(aniZip?.mappings?.themoviedb_id)
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null
+  if (media?.format === 'MOVIE' || String(aniZip?.mappings?.type || '').toUpperCase() === 'MOVIE') return { tmdbId, tmdbType: 'movie', season: null, offset: 0 }
+  const allSeasons = { tmdbId, tmdbType: 'tv', season: null, offset: 0 }
+  const episodes = aniZip?.episodes || {}
+  const first = episodes['1']
+  const season = Number(first?.seasonNumber)
+  if (!(season > 0)) return allSeasons
+  const count = Number(media?.episodes) || Number(aniZip?.episodeCount) || 0
+  const last = count > 1 ? episodes[String(count)] : null
+  if (last && Number(last.seasonNumber) !== season) return allSeasons
+  return { tmdbId, tmdbType: 'tv', season, offset: Math.max(0, (Number(first.episodeNumber) || 1) - 1) }
+}
+
 export function nuvioStreamTitle (scraperName, stream) {
   const parts = [scraperName]
   for (const part of [firstLine(stream.name), firstLine(stream.title), stream.quality, stream.size]) {

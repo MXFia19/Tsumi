@@ -429,6 +429,20 @@ enum NuvioSupport {
   }
 
   /// nuvioStreamTitle: provider · name · title · quality · size, without repeating a part already said.
+  /// aniZipMediaIds: TMDB id of an AniList entry from ani.zip; season and offset from the TVDB numbering of its first
+  /// episode, kept only when its last episode is in that season too (long series list every episode).
+  static func aniZipIds(_ media: Media, _ aniZip: AniZipMappings?) -> StremioMediaIds? {
+    guard let aniZip, let tmdbId = aniZip.mappings?.tmdbId, tmdbId > 0 else { return nil }
+    if media.format == .movie || aniZip.mappings?.type?.uppercased() == "MOVIE" {
+      return StremioMediaIds(tmdbId: tmdbId, tmdbType: .movie, season: nil, offset: 0, imdbHint: nil)
+    }
+    let allSeasons = StremioMediaIds(tmdbId: tmdbId, tmdbType: .tv, season: nil, offset: 0, imdbHint: nil)
+    guard let first = aniZip.episodes["1"], let season = first.seasonNumber, season > 0 else { return allSeasons }
+    let count = (media.episodes ?? 0) > 0 ? media.episodes ?? 0 : aniZip.episodeCount ?? 0
+    if count > 1, let last = aniZip.episodes[String(count)], last.seasonNumber != season { return allSeasons }
+    return StremioMediaIds(tmdbId: tmdbId, tmdbType: .tv, season: season, offset: max(0, (first.episodeNumber ?? 1) - 1), imdbHint: nil)
+  }
+
   static func streamTitle(_ scraperName: String, _ stream: [String: Any]) -> String {
     var parts = [scraperName]
     for part in [firstLine(stream["name"]), firstLine(stream["title"]), ProviderRuntime.jsString(stream["quality"]) ?? "", ProviderRuntime.jsString(stream["size"]) ?? ""] {
@@ -725,8 +739,14 @@ final class NuvioRepository: @unchecked Sendable {
   // MARK: Calls
 
   func searchResults(title: String, media: Media?) async -> [ExtensionSearchItem] {
-    // Providers look titles up by TMDB id only: a title Tsumi cannot map to TMDB has no result here.
-    guard let ids = await StremioAddon.resolveMediaIds(media) else { return [] }
+    // Providers look titles up by TMDB id only: a title Tsumi cannot map to TMDB has no result here. The mapping of
+    // Stremio addons (animap) first, then ani.zip when that one has none (or is down).
+    var mapped = await StremioAddon.resolveMediaIds(media)
+    if mapped == nil, let media, media.source == .anilist, let anilistId = media.anilistId {
+      let aniZip = await AnimeMappingsService.shared.aniZip(anilistId: anilistId)
+      mapped = NuvioSupport.aniZipIds(media, aniZip)
+    }
+    guard let ids = mapped else { return [] }
     let shown = ExtensionJSON.nonEmpty(title) ?? ExtensionJSON.nonEmpty(media?.title.userPreferred) ?? String(ids.tmdbId)
     let image = (media?.images.coverLarge ?? media?.images.cover)?.absoluteString ?? ""
     var ref: [String: Any] = ["tmdbId": ids.tmdbId, "type": ids.tmdbType == .movie ? "movie" : "tv", "offset": ids.offset]

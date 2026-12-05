@@ -691,6 +691,35 @@ async function __tsumiRequest (url, method, headers, body, follow) {
   }
 }
 
+// Seanime's own server relays requests for its extensions: GET /api/v1/proxy?url=<address>&headers=<JSON>, on
+// 127.0.0.1:43211 by default (internal/handlers/proxy.go of Seanime), and some extensions fetch their pages through it.
+// Tsumi has no such server: the address is requested directly, the way that proxy requests it (always a GET, with the
+// headers of its `headers` parameter and the Range of the request, Accept and User-Agent when missing).
+var __tsumiSeanimeProxyAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36'
+var __tsumiSeanimeProxySkipped = /^(connection|keep-alive|proxy-authenticate|proxy-authorization|proxy-connection|te|trailer|transfer-encoding|upgrade|accept-encoding|content-length|host)$/
+
+/** { url, headers } to request instead of an address of Seanime's proxy, null for any other address. */
+function __tsumiSeanimeProxied (url, headers) {
+  var parsed
+  try { parsed = new URL(String(url)) } catch (e) { return null }
+  if (!/^(127\.0\.0\.1|localhost|\[::1\])$/i.test(parsed.hostname) || !/\/api\/v1\/proxy$/.test(parsed.pathname)) return null
+  var target = String(parsed.searchParams.get('url') || '').trim()
+  if (!/^https?:\/\/[^/]/i.test(target)) return null
+  var given = {}
+  var raw = parsed.searchParams.get('headers')
+  if (raw) {
+    try { given = JSON.parse(raw) } catch (e) { throw new Error('fetch: the headers of a Seanime proxy address are not valid JSON') }
+  }
+  var out = {}
+  Object.keys(given && typeof given === 'object' ? given : {}).forEach(function (key) {
+    if (typeof given[key] === 'string' && key.trim() && !__tsumiSeanimeProxySkipped.test(key.trim().toLowerCase())) out[key.trim()] = given[key]
+  })
+  if (!__tsumiHasHeader(out, 'accept')) out.Accept = '*/*'
+  if (!__tsumiHasHeader(out, 'user-agent')) out['User-Agent'] = __tsumiSeanimeProxyAgent
+  Object.keys(headers).forEach(function (key) { if (key.toLowerCase() === 'range') out.Range = headers[key] })
+  return { url: target, headers: out }
+}
+
 function __tsumiSeanimeFetch (url, options) {
   options = options || {}
   var method = String(options.method || 'GET').toUpperCase()
@@ -700,7 +729,18 @@ function __tsumiSeanimeFetch (url, options) {
   Object.keys(given).forEach(function (key) { if (typeof given[key] === 'string') headers[key] = given[key] })
   var redirect = options.redirect === undefined ? 'follow' : String(options.redirect)
   if (redirect !== 'follow' && redirect !== 'manual' && redirect !== 'error') return Promise.reject(new Error('fetch: invalid redirect option ' + redirect))
-  var body = __tsumiRequestBody(options.body, headers)
+  var proxied
+  try {
+    proxied = __tsumiSeanimeProxied(url, headers)
+  } catch (error) {
+    return Promise.reject(error)
+  }
+  if (proxied) {
+    url = proxied.url
+    method = 'GET'
+    headers = proxied.headers
+  }
+  var body = proxied ? null : __tsumiRequestBody(options.body, headers)
   return __tsumiRequest(url, method, headers, body, redirect === 'follow').then(function (answer) {
     if (redirect === 'error' && answer.status >= 300 && answer.status < 400) throw new Error('fetch: redirect not allowed')
     var headersOut = {}
