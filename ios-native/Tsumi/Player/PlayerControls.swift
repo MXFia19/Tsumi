@@ -148,31 +148,92 @@ struct PlayerControlsOverlay: View {
             .padding(.leading, 8)
         }
         Spacer(minLength: 4)
-        if controller.session.servers.count > 1 {
-          serverMenu
-        }
-        if controller.audioTracks.count > 1 {
-          audioMenu
-        }
-        subtitleMenu
-        speedMenu
-        if controller.canLoadEpisodes || !controller.episodeList.isEmpty {
-          iconButton("list.bullet", label: "Episodes") { onShowEpisodes() }
-        }
-        moreMenu
+        PlayerMenuButtons(
+          controller: controller,
+          onInteraction: onInteraction,
+          onShowEpisodes: onShowEpisodes,
+          onImportSubtitles: onImportSubtitles,
+          onShowSubtitleOffset: onShowSubtitleOffset,
+          onShowKeybinds: onShowKeybinds,
+          onSearchOnlineSubtitles: onSearchOnlineSubtitles
+        )
+        .equatable()
       }
     }
   }
 
+  // MARK: - Helpers
+
+  private func iconButton(_ systemName: String, label: String, size: CGFloat = 19, action: @escaping () -> Void) -> some View {
+    Button {
+      onInteraction()
+      action()
+    } label: {
+      Image(systemName: systemName)
+        .font(.system(size: size, weight: .semibold))
+        .frame(width: 40, height: 40)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+  }
+}
+
+/// Servers, audio, subtitles, speed, episodes and More at the end of the bottom bar. A view of its own, kept out of
+/// the bar's redraws (`.equatable()`): the bar shows the time and is redrawn ten times a second while playing, and a
+/// menu rebuilt while it is open goes back to where it opened, so a menu taller than the screen (More, or many
+/// subtitle tracks, on an iPhone in landscape) could not be scrolled. The menus still follow what they show
+/// (Observation: the values are read in `body`).
+@MainActor
+struct PlayerMenuButtons: View, Equatable {
+  let controller: PlayerController
+  let onInteraction: () -> Void
+  let onShowEpisodes: () -> Void
+  let onImportSubtitles: () -> Void
+  let onShowSubtitleOffset: () -> Void
+  let onShowKeybinds: () -> Void
+  let onSearchOnlineSubtitles: (() -> Void)?
+
+  /// Same player: nothing to redraw (the actions only open the player's sheets and panels, the same for the
+  /// player's whole life).
+  nonisolated static func == (lhs: PlayerMenuButtons, rhs: PlayerMenuButtons) -> Bool {
+    lhs.controller === rhs.controller
+  }
+
+  var body: some View {
+    HStack(spacing: 6) {
+      if controller.session.servers.count > 1 {
+        serverMenu
+      }
+      if controller.audioTracks.count > 1 {
+        audioMenu
+      }
+      subtitleMenu
+      speedMenu
+      if controller.canLoadEpisodes || !controller.episodeList.isEmpty {
+        Button {
+          onInteraction()
+          onShowEpisodes()
+        } label: {
+          menuIcon("list.bullet")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Episodes")
+      }
+      moreMenu
+    }
+  }
+
   private var serverMenu: some View {
-    Menu {
+    let active = controller.activeServerIndex
+    return Menu {
       Section("Servers") {
         ForEach(controller.session.servers.indices, id: \.self) { index in
           Button {
             onInteraction()
             controller.switchServer(to: index)
           } label: {
-            menuLabel(controller.serverName(index), selected: index == controller.activeServerIndex)
+            menuLabel(controller.serverName(index), selected: index == active)
           }
         }
       }
@@ -183,15 +244,17 @@ struct PlayerControlsOverlay: View {
   }
 
   private var audioMenu: some View {
-    Menu {
+    let selected = controller.selectedAudioTrack
+    let tracks = controller.audioTracks
+    return Menu {
       Section("Audio Tracks") {
-        ForEach(controller.audioTracks) { track in
+        ForEach(tracks) { track in
           Button {
             onInteraction()
             controller.selectAudio(track.id)
           } label: {
             // "Main (French)": the language is added when the name does not already say it (PC audioTrackLabel).
-            menuLabel(PlayerLanguage.audioLabel(name: track.name, tag: track.languageTag, index: track.id), selected: controller.selectedAudioTrack == track.id)
+            menuLabel(PlayerLanguage.audioLabel(name: track.name, tag: track.languageTag, index: track.id), selected: selected == track.id)
           }
         }
       }
@@ -202,28 +265,31 @@ struct PlayerControlsOverlay: View {
   }
 
   private var subtitleMenu: some View {
-    Menu {
+    let choice = controller.subtitleChoice
+    let embedded = controller.embeddedSubtitleTracks
+    let external = controller.externalSubtitleTracks
+    return Menu {
       Section("Subtitles") {
         Button {
           onInteraction()
           controller.selectSubtitle(.off)
         } label: {
-          menuLabel("OFF", selected: controller.subtitleChoice == .off)
+          menuLabel("OFF", selected: choice == .off)
         }
-        ForEach(controller.embeddedSubtitleTracks) { track in
+        ForEach(embedded) { track in
           Button {
             onInteraction()
             controller.selectSubtitle(.embedded(track.id))
           } label: {
-            menuLabel(track.name, selected: controller.subtitleChoice == .embedded(track.id))
+            menuLabel(track.name, selected: choice == .embedded(track.id))
           }
         }
-        ForEach(controller.externalSubtitleTracks) { track in
+        ForEach(external) { track in
           Button {
             onInteraction()
             controller.selectSubtitle(.external(track.id))
           } label: {
-            menuLabel(track.name, selected: controller.subtitleChoice == .external(track.id))
+            menuLabel(track.name, selected: choice == .external(track.id))
           }
         }
       }
@@ -256,20 +322,21 @@ struct PlayerControlsOverlay: View {
         }
       }
     } label: {
-      menuIcon(controller.subtitleChoice == .off ? "captions.bubble" : "captions.bubble.fill")
+      menuIcon(choice == .off ? "captions.bubble" : "captions.bubble.fill")
     }
     .accessibilityLabel("Subtitles")
   }
 
   private var speedMenu: some View {
-    Menu {
+    let current = controller.playbackRate
+    return Menu {
       Section("Playback Speed") {
         ForEach(PlayerController.speedOptions, id: \.self) { rate in
           Button {
             onInteraction()
             controller.setRate(rate)
           } label: {
-            menuLabel(PlayerController.rateLabel(rate), selected: abs(controller.playbackRate - rate) < 0.001)
+            menuLabel(PlayerController.rateLabel(rate), selected: abs(current - rate) < 0.001)
           }
         }
       }
@@ -280,7 +347,10 @@ struct PlayerControlsOverlay: View {
   }
 
   private var moreMenu: some View {
-    Menu {
+    let videoFill = controller.videoFill
+    let canOpenDetails = controller.canOpenDetails
+    let download = controller.onDownloadEpisode
+    return Menu {
       Button {
         onInteraction()
         controller.skip()
@@ -300,7 +370,7 @@ struct PlayerControlsOverlay: View {
         onInteraction()
         controller.toggleVideoFill()
       } label: {
-        menuLabel("Video Cover", selected: controller.videoFill)
+        menuLabel("Video Cover", selected: videoFill)
       }
       Button {
         onInteraction()
@@ -314,14 +384,14 @@ struct PlayerControlsOverlay: View {
       } label: {
         Label("Save Screenshot to Clipboard", systemImage: "camera")
       }
-      if controller.canOpenDetails {
+      if canOpenDetails {
         Button {
           controller.openDetails()
         } label: {
           Label("Now Playing", systemImage: "eye")
         }
       }
-      if let download = controller.onDownloadEpisode {
+      if let download {
         Button {
           onInteraction()
           download()
@@ -357,20 +427,6 @@ struct PlayerControlsOverlay: View {
       .foregroundStyle(.white)
       .frame(width: 40, height: 40)
       .contentShape(Rectangle())
-  }
-
-  private func iconButton(_ systemName: String, label: String, size: CGFloat = 19, action: @escaping () -> Void) -> some View {
-    Button {
-      onInteraction()
-      action()
-    } label: {
-      Image(systemName: systemName)
-        .font(.system(size: size, weight: .semibold))
-        .frame(width: 40, height: 40)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(label)
   }
 }
 
