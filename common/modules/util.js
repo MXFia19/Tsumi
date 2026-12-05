@@ -593,6 +593,12 @@ export const defaults = {
   // Trakt (modules/sync/trakt.js): scrobble TMDB shows and movies, and anime too (ani.zip mappings) when on.
   traktScrobble: true,
   traktScrobbleAnime: false,
+  // Simkl (modules/sync/simkl.js): scrobble TMDB shows and movies, and anime by their AniList / MyAnimeList ids.
+  simklScrobble: true,
+  simklScrobbleAnime: true,
+  // MDBList (modules/sync/mdblist.js): scrobble TMDB shows and movies, and anime too (ani.zip mappings) when on.
+  mdblistScrobble: true,
+  mdblistScrobbleAnime: false,
   cards: 'small',
   cardPreview: true,
   cardAudio: false,

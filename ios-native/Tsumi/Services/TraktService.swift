@@ -155,7 +155,7 @@ struct TraktTarget: Hashable {
 
   var isMovie: Bool { !movieIds.isEmpty }
 
-  private static func jsonIds(_ ids: [String: String]) -> [String: Any] {
+  static func jsonIds(_ ids: [String: String]) -> [String: Any] {
     var result: [String: Any] = [:]
     for (key, value) in ids {
       // Numeric ids (trakt, tmdb, tvdb) are sent as numbers, imdb / slug as text.
@@ -485,24 +485,35 @@ final class TraktService {
 
   // MARK: - Targets
 
+  /// Target of an episode / movie; nil when it can't be told (anime without mappings, anime scrobbling off).
+  func target(for media: Media, episode ref: EpisodeRef) async -> TraktTarget? {
+    await TraktTarget.resolve(media, episode: ref, anime: AppSettings.shared.values.traktScrobbleAnime)
+  }
+}
+
+extension TraktTarget {
   /// Season / episode of a TMDB show for an episode of the app (the session gives them, else the episode list).
-  private func tmdbEpisode(_ media: Media, _ ref: EpisodeRef) async -> (season: Int, number: Int)? {
+  @MainActor
+  private static func tmdbEpisode(_ media: Media, _ ref: EpisodeRef) async -> (season: Int, number: Int)? {
     if let season = ref.season, let local = ref.localEpisode { return (season, local) }
     let list = await MediaDetailsService.shared.quickEpisodes(for: media)
     guard let info = list.first(where: { $0.number == ref.number }), let season = info.season, let local = info.localEpisode else { return nil }
     return (season, local)
   }
 
-  /// Target of an episode / movie; nil when it can't be told (anime without mappings, anime scrobbling off).
-  func target(for media: Media, episode ref: EpisodeRef) async -> TraktTarget? {
-    // A Sora module result played as it is is no Trakt title: never scrobbled.
+  /// Movie or show episode by TMDB / TVDB / IMDb ids, shared by the trackers that know them (Trakt, MDBList, Simkl for
+  /// shows and movies; trakt.js mediaTarget): TMDB titles directly, anime through the ani.zip mappings when `anime` is
+  /// on. nil when it can't be told.
+  @MainActor
+  static func resolve(_ media: Media, episode ref: EpisodeRef, anime: Bool) async -> TraktTarget? {
+    // A Sora module result played as it is is no tracker title: never scrobbled.
     if media.isSoraResult { return nil }
     if media.source == .tmdb, let tmdbId = media.tmdbId {
       if media.isMovie { return TraktTarget(movieIds: ["tmdb": String(tmdbId)]) }
       guard let found = await tmdbEpisode(media, ref) else { return nil }
       return TraktTarget(showIds: ["tmdb": String(tmdbId)], season: found.season, number: found.number)
     }
-    guard AppSettings.shared.values.traktScrobbleAnime, let anilistId = media.anilistId,
+    guard anime, let anilistId = media.anilistId,
           let mappings = await AnimeMappingsService.shared.aniZip(anilistId: anilistId), let ids = mappings.mappings else { return nil }
     if media.isMovie {
       if let imdb = ids.imdbId, !imdb.isEmpty { return TraktTarget(movieIds: ["imdb": imdb]) }

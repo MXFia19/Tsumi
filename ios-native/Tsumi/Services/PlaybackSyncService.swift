@@ -391,14 +391,40 @@ final class PlaybackSyncService {
   }
 }
 
-/// Follows one player: note writes, Trakt scrobbles, resume offer (session.js PlaybackSync).
+/// Follows one player: note writes, Trakt / Simkl / MDBList scrobbles, resume offer (session.js PlaybackSync).
 @MainActor
 final class PlaybackSyncSession {
-  enum TraktState {
+  enum ScrobbleState {
     case idle
     case start
     case pause
     case stop
+
+    var action: ScrobbleAction {
+      switch self {
+      case .start: return .start
+      case .pause: return .pause
+      case .stop, .idle: return .stop
+      }
+    }
+  }
+
+  /// One tracker told about the episode (session.js ScrobbleChannel).
+  final class ScrobbleChannel {
+    let name: String
+    /// A new start tells where playback is now (Simkl asks for no call on a seek).
+    let restartOnSeek: Bool
+    /// Sends the action with this progress (nothing when the tracker doesn't know the episode).
+    let send: @MainActor (ScrobbleAction, Double) async -> Void
+    var state: ScrobbleState
+    var task: Task<Void, Never>?
+
+    init(name: String, restartOnSeek: Bool, state: ScrobbleState = .idle, send: @escaping @MainActor (ScrobbleAction, Double) async -> Void) {
+      self.name = name
+      self.restartOnSeek = restartOnSeek
+      self.state = state
+      self.send = send
+    }
   }
 
   final class Item {
@@ -415,9 +441,9 @@ final class PlaybackSyncSession {
     var writtenAt = Date()
     var lastReport: (time: Double, date: Date, playing: Bool)?
     var pauseTask: Task<Void, Never>?
+    /// Trakt target (scrobbles and resume offers), nil when not asked.
     var target: Task<TraktTarget?, Never>?
-    var traktState: TraktState = .idle
-    var traktTask: Task<Void, Never>?
+    var scrobbles: [ScrobbleChannel] = []
     var resume: PlaybackSyncService.PendingResume?
 
     init(media: Media, episode: EpisodeRef, key: String, local: EpisodeProgressRecord?) {
@@ -466,17 +492,43 @@ final class PlaybackSyncSession {
       next.resume = pending
       service.pendingResume = nil
     }
-    let trakt = TraktService.shared
-    let scrobbles = trakt.isConnected && AppSettings.shared.values.traktScrobble
-    if scrobbles || (trakt.isConnected && media.source == .tmdb) {
-      next.target = Task { @MainActor in await TraktService.shared.target(for: media, episode: episode) }
-    }
-    if !scrobbles { next.traktState = .stop } // resume offers only
+    next.scrobbles = Self.channels(for: next, media: media, episode: episode)
     item = next
     service.dismissOffer()
     Task { @MainActor [weak self] in
       await self?.checkRemote(next)
     }
+  }
+
+  /// Trakt (also asked for the resume offers of shows and movies, without scrobbling), Simkl and MDBList when connected.
+  private static func channels(for item: Item, media: Media, episode: EpisodeRef) -> [ScrobbleChannel] {
+    var channels: [ScrobbleChannel] = []
+    let settings = AppSettings.shared.values
+    let trakt = TraktService.shared
+    let traktScrobbles = trakt.isConnected && settings.traktScrobble
+    if traktScrobbles || (trakt.isConnected && media.source == .tmdb) {
+      let target = Task { @MainActor in await TraktService.shared.target(for: media, episode: episode) }
+      item.target = target
+      channels.append(ScrobbleChannel(name: "Trakt", restartOnSeek: true, state: traktScrobbles ? .idle : .stop) { action, percent in
+        guard let found = await target.value else { return }
+        await TraktService.shared.scrobble(action.path, target: found, progress: percent)
+      })
+    }
+    if SimklService.shared.isConnected && settings.simklScrobble {
+      let target = Task { @MainActor in await SimklService.shared.target(for: media, episode: episode) }
+      channels.append(ScrobbleChannel(name: "Simkl", restartOnSeek: false) { action, percent in
+        guard let found = await target.value else { return }
+        await SimklService.shared.scrobble(action, target: found, progress: percent)
+      })
+    }
+    if MDBListService.shared.isConnected && settings.mdblistScrobble {
+      let target = Task { @MainActor in await MDBListService.shared.target(for: media, episode: episode) }
+      channels.append(ScrobbleChannel(name: "MDBList", restartOnSeek: true) { action, percent in
+        guard let found = await target.value else { return }
+        await MDBListService.shared.scrobble(action, target: found, progress: percent)
+      })
+    }
+    return channels
   }
 
   /// onProgress: every 10 s while playing, on play / pause / seek, on close.
@@ -495,12 +547,16 @@ final class PlaybackSyncSession {
       item.pauseTask = nil
       if !item.playing {
         item.playing = true
-        queueTrakt(item, .start, delay: 1.5)
-      } else if let previous, previous.playing, item.traktState == .start {
-        // A seek while playing: Trakt is told where playback is now.
+        queueScrobbles(item, .start, delay: 1.5)
+      } else if let previous, previous.playing {
+        // A seek while playing: Trakt / MDBList are told where playback is now.
         let rate = Double(controller?.playbackRate ?? 1)
         let expected = now.timeIntervalSince(previous.date) * rate
-        if abs((snapshot.currentTime - previous.time) - expected) > 5 { queueTrakt(item, .start, delay: 1.5, force: true) }
+        if abs((snapshot.currentTime - previous.time) - expected) > 5 {
+          for channel in item.scrobbles where channel.restartOnSeek && channel.state == .start {
+            queueScrobble(item, channel, .start, delay: 1.5, force: true)
+          }
+        }
       }
       if now.timeIntervalSince(item.writtenAt) >= PlaybackPositionNote.periodicWrite {
         Task { @MainActor [weak self] in await self?.writeNote(item) }
@@ -513,7 +569,7 @@ final class PlaybackSyncSession {
         if Task.isCancelled { return }
         await self?.writeNote(item)
       }
-      queueTrakt(item, .pause, delay: 2)
+      queueScrobbles(item, .pause, delay: 2)
     }
   }
 
@@ -522,9 +578,11 @@ final class PlaybackSyncSession {
     guard let item else { return }
     item.time = item.duration > 0 ? item.duration : item.time
     finish(item)
-    item.traktTask?.cancel()
-    if item.traktState == .start || item.traktState == .pause {
-      Task { @MainActor [weak self] in await self?.sendTrakt(item, .stop, progress: 100) }
+    for channel in item.scrobbles {
+      channel.task?.cancel()
+      if channel.state == .start || channel.state == .pause {
+        Task { @MainActor [weak self] in await self?.sendScrobble(item, channel, .stop, progress: 100) }
+      }
     }
   }
 
@@ -543,17 +601,20 @@ final class PlaybackSyncSession {
 
   // MARK: Internals
 
-  /// The player closes or moves to another episode: last note write and Trakt stop.
+  /// The player closes or moves to another episode: last note write and scrobble stops.
   private func leave() {
     guard let item else { return }
     self.item = nil
     item.pauseTask?.cancel()
-    item.traktTask?.cancel()
-    let stops = item.traktState == .start || item.traktState == .pause
+    let stops = item.scrobbles.filter { $0.state == .start || $0.state == .pause }
+    for channel in item.scrobbles { channel.task?.cancel() }
     Task { @MainActor [weak self] in
       guard let self else { return }
       await self.writeNote(item)
-      if stops { await self.sendTrakt(item, .stop, progress: nil) }
+      // Side by side: a tracker that waits (Simkl's write lock) doesn't hold the others back.
+      for channel in stops {
+        Task { @MainActor [weak self] in await self?.sendScrobble(item, channel, .stop, progress: nil) }
+      }
     }
   }
 
@@ -579,30 +640,27 @@ final class PlaybackSyncSession {
     await service.saveNotePosition(item.media, position)
   }
 
-  private func queueTrakt(_ item: Item, _ action: TraktState, delay: TimeInterval, force: Bool = false) {
-    guard item.target != nil, item.traktState != .stop else { return }
-    item.traktTask?.cancel()
-    if item.traktState == action && !force { return }
-    item.traktTask = Task { @MainActor [weak self] in
+  private func queueScrobbles(_ item: Item, _ action: ScrobbleState, delay: TimeInterval) {
+    for channel in item.scrobbles { queueScrobble(item, channel, action, delay: delay) }
+  }
+
+  private func queueScrobble(_ item: Item, _ channel: ScrobbleChannel, _ action: ScrobbleState, delay: TimeInterval, force: Bool = false) {
+    guard channel.state != .stop else { return }
+    channel.task?.cancel()
+    if channel.state == action && !force { return }
+    channel.task = Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
       if Task.isCancelled { return }
-      await self?.sendTrakt(item, action, progress: nil)
+      await self?.sendScrobble(item, channel, action, progress: nil)
     }
   }
 
-  private func sendTrakt(_ item: Item, _ action: TraktState, progress: Double?) async {
-    guard let targetTask = item.target else { return }
-    let previous = item.traktState
-    item.traktState = action
-    guard previous != .stop, let target = await targetTask.value else { return }
+  private func sendScrobble(_ item: Item, _ channel: ScrobbleChannel, _ action: ScrobbleState, progress: Double?) async {
+    let previous = channel.state
+    channel.state = action
+    guard previous != .stop else { return }
     let percent = progress ?? (item.duration > 0 ? item.time / item.duration * 100 : 0)
-    let name: String
-    switch action {
-    case .start: name = "start"
-    case .pause: name = "pause"
-    case .stop, .idle: name = "stop"
-    }
-    await TraktService.shared.scrobble(name, target: target, progress: percent)
+    await channel.send(action.action, percent)
   }
 
   /// "Resume at 12:34 (from PC)" when the note (anime) or Trakt (shows and movies) has a newer position for this

@@ -149,15 +149,27 @@ export function tmdbIdOf (media) {
  * @param {any} media
  * @param {number} episode
  */
-export async function traktTarget (media, episode) {
-  if (!media) return null
+export function traktTarget (media, episode) {
+  return mediaTarget(media, episode, settings.value.traktScrobbleAnime)
+}
+
+/**
+ * Movie or show episode in the Trakt shape, shared by the trackers that know TMDB / TVDB / IMDb ids (Trakt, MDBList,
+ * Simkl for shows and movies): TMDB titles directly, anime through the ani.zip mappings when `anime` is on.
+ * @param {any} media
+ * @param {number} episode
+ * @param {boolean} anime
+ * @returns {Promise<any>} null when it can't be told
+ */
+export async function mediaTarget (media, episode, anime) {
+  if (!media || media.isSora) return null
   const tmdbId = tmdbIdOf(media)
   if (tmdbId) {
     if (media.format === 'MOVIE') return { movie: { ids: { tmdb: tmdbId } } }
     const found = await tmdbEpisodeOf(tmdbId, Number(episode) || 1)
     return found && { show: { ids: { tmdb: tmdbId } }, episode: { season: found.season, number: found.number } }
   }
-  if (!settings.value.traktScrobbleAnime || typeof media.id !== 'number') return null
+  if (!anime || typeof media.id !== 'number') return null
   const mappings = await getAniMappings(media.id).catch(() => null)
   const ids = mappings?.mappings
   if (!ids) return null

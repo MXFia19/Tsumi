@@ -19,6 +19,8 @@ import { development, getWindowState, saveWindowState, getDefaultBounds, openExt
 import { isAppUrl, isExternalUrl, isWebUrl } from './security.js'
 import Discord from './discord.js'
 import Trakt from './trakt.js'
+import Simkl from './simkl.js'
+import MDBList from './mdblist.js'
 import Protocol from './protocol.js'
 import './yearReview.js'
 import Updater from './updater.js'
@@ -119,6 +121,8 @@ export default class App {
 
   discord = new Discord(this.mainWindow)
   trakt = new Trakt(this.mainWindow)
+  simkl = new Simkl(this.mainWindow)
+  mdblist = new MDBList(this.mainWindow)
   protocol = new Protocol(this.mainWindow, link => this.trakt.callback(link))
   updater = new Updater(this.mainWindow)
   dialog = new Dialog()
@@ -406,7 +410,7 @@ export default class App {
     this.updater.destroyed = true
     this.close = true
     this.mainWindow.hide()
-    await this.trakt.beforeQuit() // last playback position (AniList note, Trakt stop)
+    await this.trakt.beforeQuit() // last playback position (AniList note, Trakt / Simkl / MDBList stop)
     this.mainWindow.webContents?.closeDevTools?.()
     this.tray?.destroy()
     this.discord.destroy()

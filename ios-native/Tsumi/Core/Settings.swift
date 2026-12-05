@@ -68,10 +68,14 @@ struct SettingsValues: Codable, Equatable {
   var rpcSecondButton = "mal"        // mal | download: second presence button outside Watch Together
   var rpcHideAdult = "title"         // title (generic "Watching something") | hidden (no presence) | off: adult content
 
-  // Sync (Settings > Player > Sync Settings: PlaybackSyncService, TraktService)
+  // Sync (Settings > Player > Sync Settings: PlaybackSyncService, TraktService, SimklService, MDBListService)
   var syncPlaybackPosition = true    // playback position in the note of the AniList / MyAnimeList entry
   var traktScrobble = true           // scrobble shows and movies to Trakt when connected
   var traktScrobbleAnime = false     // also anime, through the ani.zip TVDB / TMDB mappings
+  var simklScrobble = true           // scrobble shows and movies to Simkl when connected
+  var simklScrobbleAnime = true      // also anime, by their AniList / MyAnimeList ids
+  var mdblistScrobble = true         // scrobble shows and movies to MDBList when connected
+  var mdblistScrobbleAnime = false   // also anime, through the ani.zip TVDB / TMDB mappings
 
   // App
   var queryComplexity = "Complex"    // Complex | Simple (anilist.js queryComplexObjects)
@@ -97,6 +101,7 @@ struct SettingsValues: Codable, Equatable {
     case systemNotify, aniNotify, releasesNotify, releasesNotifyNotOnList, subAnnounce, dubAnnounce, hentaiAnnounce
     case enableRPC, rpcSecondButton, rpcHideAdult
     case syncPlaybackPosition, traktScrobble, traktScrobbleAnime
+    case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
     case queryComplexity, defaultExtension, starredExtension
     case downloadQuality, downloadMaxConcurrent
   }
@@ -119,6 +124,7 @@ struct SettingsValues: Codable, Equatable {
       .systemNotify, .aniNotify, .releasesNotify, .releasesNotifyNotOnList, .subAnnounce, .dubAnnounce, .hentaiAnnounce,
       .enableRPC, .rpcSecondButton, .rpcHideAdult,
       .syncPlaybackPosition, .traktScrobble, .traktScrobbleAnime,
+      .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
       .queryComplexity, .defaultExtension, .starredExtension,
       .downloadQuality, .downloadMaxConcurrent
     ]
@@ -203,6 +209,10 @@ extension SettingsValues {
     syncPlaybackPosition = container.svcLossyBool(.syncPlaybackPosition) ?? syncPlaybackPosition
     traktScrobble = container.svcLossyBool(.traktScrobble) ?? traktScrobble
     traktScrobbleAnime = container.svcLossyBool(.traktScrobbleAnime) ?? traktScrobbleAnime
+    simklScrobble = container.svcLossyBool(.simklScrobble) ?? simklScrobble
+    simklScrobbleAnime = container.svcLossyBool(.simklScrobbleAnime) ?? simklScrobbleAnime
+    mdblistScrobble = container.svcLossyBool(.mdblistScrobble) ?? mdblistScrobble
+    mdblistScrobbleAnime = container.svcLossyBool(.mdblistScrobbleAnime) ?? mdblistScrobbleAnime
 
     queryComplexity = container.settingsValue(String.self, .queryComplexity) ?? queryComplexity
     if let quality = container.settingsValue(String.self, .downloadQuality), ["highest", "1080", "720", "480", "360", "lowest"].contains(quality) {

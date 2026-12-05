@@ -16,6 +16,8 @@ on:
         required: false
       TRAKT_CLIENT_ID:
         required: false
+      SIMKL_CLIENT_ID:
+        required: false
   push:
     branches:
       - 'main'
@@ -75,11 +77,13 @@ jobs:
           ls Vendor Vendor/CDiscord Vendor/discord_partner_sdk.xcframework
       - name: Generate Xcode project
         run: xcodegen generate
-      # TRAKT_CLIENT_ID: build-time Client ID of the Trakt integration (empty when the secret doesn't exist).
+      # TRAKT_CLIENT_ID / SIMKL_CLIENT_ID: build-time Client IDs of the Trakt and Simkl integrations (empty when the secret
+      # doesn't exist).
       - name: Build archive (unsigned)
         env:
           RELEASE_VERSION: ${{ inputs.marketing-version }}
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           set -o pipefail
           mkdir -p build

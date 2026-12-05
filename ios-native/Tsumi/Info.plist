@@ -92,5 +92,7 @@
 	<string>Dark</string>
 	<key>TraktClientID</key>
 	<string>$(TRAKT_CLIENT_ID)</string>
+	<key>SimklClientID</key>
+	<string>$(SIMKL_CLIENT_ID)</string>
 </dict>
 </plist>

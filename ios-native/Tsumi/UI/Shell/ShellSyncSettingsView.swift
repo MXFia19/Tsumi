@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 // Settings > Player > "Sync Settings" (common/routes/settings/components/SyncSettings.svelte): cross-device resume
-// through the note of the list entry (PlaybackSyncService) and the Trakt account (TraktService).
+// through the note of the list entry (PlaybackSyncService) and the Trakt, Simkl and MDBList accounts (TraktService,
+// SimklService, MDBListService).
 
 /// "Sync playback position across devices".
 @MainActor
@@ -98,6 +99,203 @@ struct ShellTraktSettingsSection: View {
     case .connected:
       Button("Disconnect", role: .destructive) { trakt.unlink() }
         .buttonStyle(.bordered)
+    }
+  }
+}
+
+/// Simkl account (sign-in with a code typed on simkl.com/pin, SimklService) and scrobbling switches.
+@MainActor
+struct ShellSimklSettingsSection: View {
+  var body: some View {
+    let simkl = SimklService.shared
+    _ = AppSettings.shared.values
+    return Section {
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Simkl")
+            .font(.body.weight(.semibold))
+          Text(statusText(simkl))
+            .font(.footnote)
+            .foregroundStyle(Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        controls(simkl)
+      }
+      .padding(.vertical, 2)
+      if simkl.state == .linking, let code = simkl.userCode {
+        VStack(alignment: .leading, spacing: 8) {
+          Text("Sign in to Simkl in Safari and enter this code, then come back here.")
+            .font(.footnote)
+            .foregroundStyle(Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+          HStack(spacing: 12) {
+            Text(code)
+              .font(.title2.monospaced().weight(.bold))
+              .textSelection(.enabled)
+              .accessibilityLabel(Text("Code \(code)"))
+            Spacer(minLength: 8)
+            Button {
+              UIPasteboard.general.string = code
+            } label: {
+              Label("Copy", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+            Button("Open Simkl") { simkl.openSignIn() }
+              .buttonStyle(.bordered)
+          }
+        }
+        .padding(.vertical, 2)
+      }
+      if let error = simkl.lastError {
+        Text(error)
+          .font(.footnote)
+          .foregroundStyle(Color.red)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if simkl.isConnected {
+        ShellSettingToggle(
+          title: "Scrobble to Simkl",
+          description: "Tells Simkl what you are watching (shows and movies of TMDB): it shows it on your profile and marks it watched past 80%.",
+          isOn: ShellBind.value(\.simklScrobble)
+        )
+        ShellSettingToggle(
+          title: "Scrobble Anime to Simkl",
+          description: "Also scrobbles anime, found on Simkl by their AniList and MyAnimeList ids, with the episode numbers of AniList.",
+          isOn: ShellBind.value(\.simklScrobbleAnime)
+        )
+        .disabled(!AppSettings.shared.values.simklScrobble)
+      }
+    } header: {
+      Text("Simkl")
+    } footer: {
+      Text("Connect your Simkl account to scrobble the anime, shows and movies you watch: Simkl shows what you are watching and marks it watched past 80%.")
+    }
+  }
+
+  private func statusText(_ simkl: SimklService) -> String {
+    switch simkl.state {
+    case .unavailable:
+      return "Simkl is not available in this build."
+    case .disconnected:
+      return "Not connected"
+    case .linking:
+      return simkl.userCode == nil ? "Asking Simkl for a code…" : "Waiting for Simkl…"
+    case .connected:
+      return simkl.userName.isEmpty ? "Connected" : "Connected as \(simkl.userName)"
+    }
+  }
+
+  @ViewBuilder
+  private func controls(_ simkl: SimklService) -> some View {
+    switch simkl.state {
+    case .unavailable:
+      EmptyView()
+    case .disconnected:
+      Button("Connect") { simkl.link() }
+        .buttonStyle(.bordered)
+    case .linking:
+      HStack(spacing: 10) {
+        ProgressView()
+        Button("Cancel") { simkl.cancelLink() }
+          .buttonStyle(.borderless)
+      }
+    case .connected:
+      Button("Disconnect", role: .destructive) { simkl.unlink() }
+        .buttonStyle(.bordered)
+    }
+  }
+}
+
+/// MDBList account (the API key of the user, MDBListService) and scrobbling switches.
+@MainActor
+struct ShellMDBListSettingsSection: View {
+  @State private var key = ""
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    let mdblist = MDBListService.shared
+    _ = AppSettings.shared.values
+    return Section {
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("MDBList")
+            .font(.body.weight(.semibold))
+          Text(statusText(mdblist))
+            .font(.footnote)
+            .foregroundStyle(Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        if mdblist.state == .connected {
+          Button("Disconnect", role: .destructive) { mdblist.unlink() }
+            .buttonStyle(.bordered)
+        } else if mdblist.state == .checking {
+          ProgressView()
+        }
+      }
+      .padding(.vertical, 2)
+      if mdblist.state != .connected {
+        HStack(spacing: 10) {
+          SecureField("API key", text: $key)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.go)
+            .onSubmit { connect(mdblist) }
+            .disabled(mdblist.state == .checking)
+          Button("Connect") { connect(mdblist) }
+            .buttonStyle(.bordered)
+            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || mdblist.state == .checking)
+        }
+        Button {
+          if let url = URL(string: "https://mdblist.com/preferences/#api") { openURL(url) }
+        } label: {
+          Label("Get your API key", systemImage: "key")
+        }
+      }
+      if let error = mdblist.lastError {
+        Text(error)
+          .font(.footnote)
+          .foregroundStyle(Color.red)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if mdblist.isConnected {
+        ShellSettingToggle(
+          title: "Scrobble to MDBList",
+          description: "Tells MDBList what you are watching (shows and movies): it marks them watched past 80% and saves your progress when you pause or leave the player.",
+          isOn: ShellBind.value(\.mdblistScrobble)
+        )
+        ShellSettingToggle(
+          title: "Scrobble Anime to MDBList",
+          description: "Also scrobbles anime, matched to their show and episode through the TVDB / TMDB mappings of ani.zip. Some anime have no mapping or a different episode numbering and are skipped.",
+          isOn: ShellBind.value(\.mdblistScrobbleAnime)
+        )
+        .disabled(!AppSettings.shared.values.mdblistScrobble)
+      }
+    } header: {
+      Text("MDBList")
+    } footer: {
+      Text("Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nThe key stays on this device, in the Keychain.")
+    }
+  }
+
+  private func statusText(_ mdblist: MDBListService) -> String {
+    switch mdblist.state {
+    case .disconnected:
+      return "Not connected"
+    case .checking:
+      return "Checking the key…"
+    case .connected:
+      return mdblist.userName.isEmpty ? "Connected" : "Connected as \(mdblist.userName)"
+    }
+  }
+
+  private func connect(_ mdblist: MDBListService) {
+    let text = key
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, mdblist.state != .checking else { return }
+    Task { @MainActor in
+      await mdblist.connect(text)
+      if mdblist.isConnected { key = "" }
     }
   }
 }

@@ -6,6 +6,8 @@ import { getAnimeProgress } from '@/modules/anime/animeprogress.js'
 import { formatClock, shouldOffer, needsWrite, MIN_WRITE_TIME, PERIODIC_WRITE_MS, PAUSE_WRITE_DELAY_MS } from '@/modules/sync/position.js'
 import { DEVICE_NAME, noteService, fetchNotePosition, saveNotePosition } from '@/modules/sync/remote.js'
 import { traktConnected, traktTarget, getTraktPlayback, matchesTarget, scrobble } from '@/modules/sync/trakt.js'
+import { simklConnected, simklTarget, simklScrobble } from '@/modules/sync/simkl.js'
+import { mdblistConnected, mdblistTarget, mdblistScrobble } from '@/modules/sync/mdblist.js'
 import Debug from 'debug'
 const debug = Debug('ui:sync')
 
@@ -13,13 +15,13 @@ const debug = Debug('ui:sync')
  * Playback side of the sync: follows the <video> of PlayerPage.svelte and
  * - writes the position in the note of the list entry (on pause, when leaving the player or the app, every 2 minutes
  *   while playing; removed once the episode reaches the auto-complete threshold),
- * - scrobbles to Trakt (start / pause / stop),
+ * - scrobbles to Trakt, Simkl and MDBList (start / pause / stop),
  * - offers "Resume at 12:34 (from iPhone)" when another device played this episode more recently.
  * PlayerPage only calls `playbackSync.attach(video, current?.media)`.
  */
 
-const TRAKT_START_DELAY_MS = 1_500
-const TRAKT_PAUSE_DELAY_MS = 2_000
+const SCROBBLE_START_DELAY_MS = 1_500
+const SCROBBLE_PAUSE_DELAY_MS = 2_000
 const QUIT_TIMEOUT_MS = 2_500
 
 /**
@@ -35,13 +37,34 @@ const QUIT_TIMEOUT_MS = 2_500
  * @property {{ episode: number, time: number } | null} written
  * @property {number} writtenAt
  * @property {any} pauseTimer
- * @property {Promise<any> | null} trakt target, null when not scrobbled
- * @property {'idle' | 'start' | 'pause' | 'stop'} traktState
- * @property {any} traktTimer
+ * @property {Promise<any> | null} trakt Trakt target (scrobbles and resume offers), null when not asked
+ * @property {ScrobbleChannel[]} scrobbles
  * @property {(() => void) | null} metadataReady
  * @property {Promise<void>} metadata
  * @property {{ time?: number, percent?: number } | null} resume asked from the details ("Resume at ...")
  */
+
+/**
+ * @typedef {object} ScrobbleChannel one tracker told about this episode
+ * @property {string} name
+ * @property {Promise<any>} target null when the tracker doesn't know this episode
+ * @property {(action: 'start' | 'pause' | 'stop', target: any, progress: number) => Promise<any>} send
+ * @property {boolean} restartOnSeek a new start tells where playback is now (Simkl asks for no call on a seek)
+ * @property {'idle' | 'start' | 'pause' | 'stop'} state
+ * @property {any} timer
+ */
+
+/**
+ * @param {string} name
+ * @param {Promise<any>} target
+ * @param {ScrobbleChannel['send']} send
+ * @param {boolean} restartOnSeek
+ * @param {ScrobbleChannel['state']} [state] 'stop': never sent (Trakt asked for the resume offers only)
+ * @returns {ScrobbleChannel}
+ */
+function scrobbleChannel (name, target, send, restartOnSeek, state = 'idle') {
+  return { name, target, send, restartOnSeek, state, timer: null }
+}
 
 /** @type {{ mediaId: any, episode: number, time?: number, percent?: number } | null} */
 let pendingResume = null
@@ -131,7 +154,14 @@ class PlaybackSync {
     const metadata = new Promise(resolve => { metadataReady = resolve })
     const resume = pendingResume && pendingResume.mediaId === media.id && pendingResume.episode === episode && Date.now() - pendingResume.at < 5 * 60_000 ? pendingResume : null
     if (resume) pendingResume = null
-    const scrobbles = traktConnected() && settings.value.traktScrobble
+    const traktScrobbles = traktConnected() && settings.value.traktScrobble
+    const trakt = traktScrobbles || (traktConnected() && media.isTmdb) ? traktTarget(media, episode).catch(() => null) : null
+    /** @type {ScrobbleChannel[]} */
+    const channels = []
+    // Trakt is also asked for the resume offers of shows and movies, without scrobbling.
+    if (trakt) channels.push(scrobbleChannel('Trakt', trakt, scrobble, true, traktScrobbles ? 'idle' : 'stop'))
+    if (simklConnected() && settings.value.simklScrobble) channels.push(scrobbleChannel('Simkl', simklTarget(media, episode).catch(() => null), simklScrobble, false))
+    if (mdblistConnected() && settings.value.mdblistScrobble) channels.push(scrobbleChannel('MDBList', mdblistTarget(media, episode).catch(() => null), mdblistScrobble, true))
     /** @type {SyncItem} */
     const item = {
       media,
@@ -145,21 +175,19 @@ class PlaybackSync {
       written: null,
       writtenAt: Date.now(),
       pauseTimer: null,
-      trakt: scrobbles || (traktConnected() && media.isTmdb) ? traktTarget(media, episode).catch(() => null) : null,
-      traktState: 'idle',
-      traktTimer: null,
+      trakt,
+      scrobbles: channels,
       metadataReady,
       metadata,
       resume
     }
-    if (!scrobbles) item.traktState = 'stop' // resume offers only
     this.item = item
     if (this.video && this.video.readyState >= 1) this.onMetadata()
     this.checkRemote(item).catch(error => debug('Remote position check failed', error))
   }
 
   /**
-   * The player closes or moves to another episode: last note write and Trakt stop.
+   * The player closes or moves to another episode: last note write and scrobble stops.
    * @returns {Promise<any>}
    */
   leave () {
@@ -167,10 +195,12 @@ class PlaybackSync {
     if (!item) return Promise.resolve()
     this.item = null
     clearTimeout(item.pauseTimer)
-    clearTimeout(item.traktTimer)
     item.metadataReady?.()
     const tasks = [this.writeNote(item)]
-    if (item.traktState === 'start' || item.traktState === 'pause') tasks.push(this.sendTrakt(item, 'stop'))
+    for (const channel of item.scrobbles) {
+      clearTimeout(channel.timer)
+      if (channel.state === 'start' || channel.state === 'pause') tasks.push(this.sendScrobble(item, channel, 'stop'))
+    }
     return Promise.all(tasks)
   }
 
@@ -202,7 +232,7 @@ class PlaybackSync {
     if (!item) return
     item.playing = true
     clearTimeout(item.pauseTimer)
-    this.queueTrakt(item, 'start', TRAKT_START_DELAY_MS)
+    this.queueScrobbles(item, 'start', SCROBBLE_START_DELAY_MS)
   }
 
   onPause () {
@@ -213,7 +243,7 @@ class PlaybackSync {
     item.time = video.currentTime
     clearTimeout(item.pauseTimer)
     item.pauseTimer = setTimeout(() => this.writeNote(item), PAUSE_WRITE_DELAY_MS)
-    this.queueTrakt(item, 'pause', TRAKT_PAUSE_DELAY_MS)
+    this.queueScrobbles(item, 'pause', SCROBBLE_PAUSE_DELAY_MS)
   }
 
   onSeeked () {
@@ -221,8 +251,11 @@ class PlaybackSync {
     const video = this.video
     if (!item || !video || video.readyState < 1) return
     item.time = video.currentTime
-    // A new start tells Trakt where playback is now (its "watching" status expires with the remaining time).
-    if (!video.paused && item.traktState === 'start') this.queueTrakt(item, 'start', TRAKT_START_DELAY_MS, true)
+    // A new start tells Trakt / MDBList where playback is now (their "watching" status expires with the remaining time).
+    if (video.paused) return
+    for (const channel of item.scrobbles) {
+      if (channel.restartOnSeek && channel.state === 'start') this.queueScrobble(item, channel, 'start', SCROBBLE_START_DELAY_MS, true)
+    }
   }
 
   onEnded () {
@@ -230,8 +263,10 @@ class PlaybackSync {
     if (!item) return
     item.time = item.duration || item.time
     this.finish(item)
-    clearTimeout(item.traktTimer)
-    if (item.traktState === 'start' || item.traktState === 'pause') this.sendTrakt(item, 'stop', 100)
+    for (const channel of item.scrobbles) {
+      clearTimeout(channel.timer)
+      if (channel.state === 'start' || channel.state === 'pause') this.sendScrobble(item, channel, 'stop', 100)
+    }
   }
 
   /**
@@ -263,28 +298,42 @@ class PlaybackSync {
    * @param {SyncItem} item
    * @param {'start' | 'pause'} action
    * @param {number} delay
-   * @param {boolean} [force] send a start again (new position)
    */
-  queueTrakt (item, action, delay, force = false) {
-    if (!item.trakt || item.traktState === 'stop') return
-    clearTimeout(item.traktTimer)
-    if (item.traktState === action && !force) return
-    item.traktTimer = setTimeout(() => this.sendTrakt(item, action), delay)
+  queueScrobbles (item, action, delay) {
+    for (const channel of item.scrobbles) this.queueScrobble(item, channel, action, delay)
   }
 
   /**
    * @param {SyncItem} item
+   * @param {ScrobbleChannel} channel
+   * @param {'start' | 'pause'} action
+   * @param {number} delay
+   * @param {boolean} [force] send a start again (new position)
+   */
+  queueScrobble (item, channel, action, delay, force = false) {
+    if (channel.state === 'stop') return
+    clearTimeout(channel.timer)
+    if (channel.state === action && !force) return
+    channel.timer = setTimeout(() => this.sendScrobble(item, channel, action), delay)
+  }
+
+  /**
+   * @param {SyncItem} item
+   * @param {ScrobbleChannel} channel
    * @param {'start' | 'pause' | 'stop'} action
    * @param {number} [progress]
    */
-  async sendTrakt (item, action, progress) {
-    if (!item.trakt) return
+  async sendScrobble (item, channel, action, progress) {
     const percent = progress ?? (item.duration > 0 ? item.time / item.duration * 100 : 0)
-    const previous = item.traktState
-    item.traktState = action
-    const target = await item.trakt
+    const previous = channel.state
+    channel.state = action
+    const target = await channel.target
     if (!target || previous === 'stop') return
-    await scrobble(action, target, percent)
+    try {
+      await channel.send(action, target, percent)
+    } catch (error) {
+      debug(`${channel.name} scrobble ${action} failed`, error)
+    }
   }
 
   /**

@@ -27,9 +27,11 @@ struct ShellPlayerSettingsView: View {
       ShellPlaybackSettingsSection()
       ShellPictureInPictureSection()
       ShellWatchTogetherSettingsSection()
-      // Cross-device resume and Trakt (ShellSyncSettingsView.swift).
+      // Cross-device resume and the trackers: Trakt, Simkl, MDBList (ShellSyncSettingsView.swift).
       ShellSyncSettingsSection()
       ShellTraktSettingsSection()
+      ShellSimklSettingsSection()
+      ShellMDBListSettingsSection()
     }
     .navigationTitle("Player")
   }
