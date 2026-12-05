@@ -1,6 +1,7 @@
-// Sign-in with a code (Simkl) and API keys (MDBList). Run with: node electron/src/main/deviceAuth.test.mjs
+// Sign-in with a code (Simkl), the MDBList authorize page and API keys (MDBList). Run with:
+// node electron/src/main/deviceAuth.test.mjs
 import assert from 'node:assert/strict'
-import { parseDeviceStart, safeHttpsUrl, deviceOutcome, oauthErrorWord, cleanApiKey, formBody, DEVICE_GRANT } from './deviceAuth.js'
+import { parseDeviceStart, safeHttpsUrl, deviceOutcome, oauthErrorWord, cleanApiKey, formBody, DEVICE_GRANT, MDBLIST_REDIRECT_URI, mdblistAuthorizeUrl } from './deviceAuth.js'
 
 let passed = 0
 let failed = 0
@@ -78,6 +79,19 @@ test('cleanApiKey trims and refuses anything that is not a key', () => {
 
 test('formBody encodes the device grant', () => {
   assert.equal(formBody({ grant_type: DEVICE_GRANT, client_id: 'c d' }), 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id=c+d')
+})
+
+test('mdblistAuthorizeUrl asks for a code with PKCE and the https redirect page', () => {
+  const url = new URL(mdblistAuthorizeUrl({ clientId: 'client', state: 'state123', challenge: 'chal-lenge_' }))
+  assert.equal(url.origin + url.pathname, 'https://mdblist.com/oauth/authorize/')
+  assert.equal(url.searchParams.get('response_type'), 'code')
+  assert.equal(url.searchParams.get('client_id'), 'client')
+  assert.equal(url.searchParams.get('redirect_uri'), MDBLIST_REDIRECT_URI)
+  assert.equal(url.searchParams.get('scope'), 'write')
+  assert.equal(url.searchParams.get('state'), 'state123')
+  assert.equal(url.searchParams.get('code_challenge'), 'chal-lenge_')
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256')
+  assert.ok(MDBLIST_REDIRECT_URI.startsWith('https://'))
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

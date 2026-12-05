@@ -7,20 +7,20 @@ import Debug from 'debug'
 const debug = Debug('ui:mdblist')
 
 /*
- * MDBList for the renderer. The account (sign-in with a code typed on mdblist.com, or the API key of the user, encrypted
- * with safeStorage) and every API call live in the Electron main process (electron/src/main/mdblist.js): the tokens and
- * the key never come back to the page. Here: the account status, the scrobbling targets and the scrobbles.
+ * MDBList for the renderer. The account (sign-in with MDBList in the browser, or the API key of the user, encrypted with
+ * safeStorage) and every API call live in the Electron main process (electron/src/main/mdblist.js): the tokens and the
+ * key never come back to the page. Here: the account status, the scrobbling targets and the scrobbles.
  */
 
 const canInvoke = typeof IPC?.invoke === 'function'
 
 /**
- * @typedef {{ available: boolean, codeSignIn: boolean, state: 'disconnected' | 'linking' | 'checking' | 'connected', user: string, code: string, expiresAt: number, error: string }} MDBListStatus
- * `codeSignIn`: the build has a MDBList client id (sign-in with a code), else only the API key. `linking`: waiting for
- * the user to type `code` on MDBList until `expiresAt`.
+ * @typedef {{ available: boolean, signIn: boolean, state: 'disconnected' | 'linking' | 'checking' | 'connected', user: string, expiresAt: number, error: string }} MDBListStatus
+ * `signIn`: the build has a MDBList client id (sign-in with MDBList in the browser), else only the API key. `linking`:
+ * waiting for the browser until `expiresAt`.
  */
 /** @type {import('simple-store-svelte').Writable<MDBListStatus>} */
-export const mdblistStatus = writable({ available: canInvoke, codeSignIn: false, state: 'disconnected', user: '', code: '', expiresAt: 0, error: '' })
+export const mdblistStatus = writable({ available: canInvoke, signIn: false, state: 'disconnected', user: '', expiresAt: 0, error: '' })
 
 if (canInvoke) {
   IPC.invoke('mdblist:status').then((/** @type {any} */ status) => { if (status) mdblistStatus.value = status }).catch(() => {})
@@ -45,7 +45,7 @@ export async function mdblistConnect (key) {
   }
 }
 
-/** Starts the sign-in with a code: the main process asks MDBList for one and opens its page in the browser. */
+/** Starts the sign-in: the main process opens the authorize page of MDBList in the browser. */
 export function mdblistLink () {
   if (canInvoke) IPC.emit('mdblist:link')
 }

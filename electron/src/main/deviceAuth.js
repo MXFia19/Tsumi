@@ -1,7 +1,32 @@
-// Sign-in with a code (OAuth 2.0 device authorization grant, RFC 8628) and API keys: pure helpers of simkl.js and
-// mdblist.js, tested by deviceAuth.test.mjs.
+// Sign-in with a code (OAuth 2.0 device authorization grant, RFC 8628, Simkl), the MDBList authorize page (PKCE, the
+// verifier and the callback come from traktAuth.js) and API keys: pure helpers of simkl.js and mdblist.js, tested by
+// deviceAuth.test.mjs.
 
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+
+/**
+ * Redirect URI registered in the MDBList app (a "Public PKCE App"): MDBList only accepts https or loopback redirects,
+ * so it is a GitHub Pages page (docs/mdblist/index.html) that sends the code on to tsumi://mdblist/callback. Identical
+ * in the authorize request and the token exchange.
+ */
+export const MDBLIST_REDIRECT_URI = 'https://mxfia19.github.io/Tsumi/mdblist/'
+
+/**
+ * Authorize page of MDBList: authorization code flow with PKCE (S256), the only scope is write.
+ * @param {{ clientId: string, state: string, challenge: string }} options
+ */
+export function mdblistAuthorizeUrl ({ clientId, state, challenge }) {
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: MDBLIST_REDIRECT_URI,
+    scope: 'write',
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256'
+  })
+  return `https://mdblist.com/oauth/authorize/?${params}`
+}
 
 /**
  * Answer of the device authorization endpoint, or null when it is not one.

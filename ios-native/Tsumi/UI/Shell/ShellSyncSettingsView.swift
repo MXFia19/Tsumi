@@ -207,19 +207,18 @@ struct ShellSimklSettingsSection: View {
   }
 }
 
-/// MDBList account (sign-in with a code typed on mdblist.com, or the API key of the user, MDBListService) and
-/// scrobbling switches.
+/// MDBList account (sign-in with MDBList, or the API key of the user, MDBListService) and scrobbling switches.
 @MainActor
 struct ShellMDBListSettingsSection: View {
   @State private var key = ""
-  /// The API key field instead of the sign-in with a code.
+  /// The API key field instead of the sign-in with MDBList.
   @State private var useKey = false
   @Environment(\.openURL) private var openURL
 
   var body: some View {
     let mdblist = MDBListService.shared
     _ = AppSettings.shared.values
-    let showsKeyForm = mdblist.state == .checking || (mdblist.state == .disconnected && (useKey || !mdblist.isCodeSignInAvailable))
+    let showsKeyForm = mdblist.state == .checking || (mdblist.state == .disconnected && (useKey || !mdblist.isSignInAvailable))
     return Section {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
@@ -234,30 +233,6 @@ struct ShellMDBListSettingsSection: View {
         controls(mdblist)
       }
       .padding(.vertical, 2)
-      if mdblist.state == .linking, let code = mdblist.userCode {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Sign in to MDBList in Safari and enter this code, then come back here.")
-            .font(.footnote)
-            .foregroundStyle(Color.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          HStack(spacing: 12) {
-            Text(code)
-              .font(.title2.monospaced().weight(.bold))
-              .textSelection(.enabled)
-              .accessibilityLabel(Text("Code \(code)"))
-            Spacer(minLength: 8)
-            Button {
-              UIPasteboard.general.string = code
-            } label: {
-              Label("Copy", systemImage: "doc.on.doc")
-            }
-            .buttonStyle(.borderless)
-            Button("Open MDBList") { mdblist.openSignIn() }
-              .buttonStyle(.bordered)
-          }
-        }
-        .padding(.vertical, 2)
-      }
       if showsKeyForm {
         HStack(spacing: 10) {
           SecureField("API key", text: $key)
@@ -275,11 +250,11 @@ struct ShellMDBListSettingsSection: View {
         } label: {
           Label("Get your API key", systemImage: "key")
         }
-        if mdblist.isCodeSignInAvailable {
+        if mdblist.isSignInAvailable {
           Button {
             useKey = false
           } label: {
-            Label("Sign in with a code instead", systemImage: "number")
+            Label("Sign in with MDBList instead", systemImage: "person.crop.circle")
           }
           .disabled(mdblist.state == .checking)
         }
@@ -312,8 +287,8 @@ struct ShellMDBListSettingsSection: View {
     } header: {
       Text("MDBList")
     } footer: {
-      if mdblist.isCodeSignInAvailable {
-        Text("Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with a code, or use your API key (MDBList > Preferences > API Access). Your account stays on this device, in the Keychain.")
+      if mdblist.isSignInAvailable {
+        Text("Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with MDBList, or use your API key (MDBList > Preferences > API Access). Your account stays on this device, in the Keychain.")
       } else {
         Text("Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nThe key stays on this device, in the Keychain.")
       }
@@ -325,7 +300,7 @@ struct ShellMDBListSettingsSection: View {
     case .disconnected:
       return "Not connected"
     case .linking:
-      return mdblist.userCode == nil ? "Asking MDBList for a code…" : "Waiting for MDBList…"
+      return "Waiting for MDBList…"
     case .checking:
       return "Checking the key…"
     case .connected:
@@ -337,7 +312,7 @@ struct ShellMDBListSettingsSection: View {
   private func controls(_ mdblist: MDBListService) -> some View {
     switch mdblist.state {
     case .disconnected:
-      if mdblist.isCodeSignInAvailable && !useKey {
+      if mdblist.isSignInAvailable && !useKey {
         Button("Connect") { mdblist.link() }
           .buttonStyle(.bordered)
       }

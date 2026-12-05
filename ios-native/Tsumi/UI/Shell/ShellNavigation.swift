@@ -291,6 +291,11 @@ enum ShellDeepLinks {
       TraktService.shared.handleCallback(url)
       return
     }
+    if TraktPKCE.isCallback(url, host: "mdblist") {
+      // tsumi://mdblist/callback: same for the MDBList sign-in (MDBListService checks its state).
+      MDBListService.shared.handleCallback(url)
+      return
+    }
     if WatchTogetherClient.isLobbyLink(url) {
       // w2g: link → IPC 'w2glink' (joins and shows the lobby through onShowLobby).
       _ = WatchTogetherClient.shared.handle(url: url)

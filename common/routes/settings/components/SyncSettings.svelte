@@ -35,18 +35,18 @@
     return 'Not connected'
   }
 
-  // MDBList (account in electron/src/main/mdblist.js): sign-in with a code typed on mdblist.com when the build has a
-  // MDBList client id, or the API key of the user. Neither the tokens nor the key are sent back to the page.
+  // MDBList (account in electron/src/main/mdblist.js): sign-in with MDBList in the browser when the build has a MDBList
+  // client id, or the API key of the user. Neither the tokens nor the key are sent back to the page.
   $: mdblist = $mdblistStatus
   $: mdblistText = mdblistStatusText(mdblist)
   let mdblistKey = ''
-  /** The API key form instead of the sign-in with a code. */
+  /** The API key form instead of the sign-in with MDBList. */
   let mdblistUseKey = false
 
   /** @param {import('@/modules/sync/mdblist.js').MDBListStatus} status */
   function mdblistStatusText (status) {
     if (status.state === 'connected') return `Connected${status.user ? ` as ${status.user}` : ''}`
-    if (status.state === 'linking') return status.code ? 'Waiting for MDBList…' : 'Asking MDBList for a code…'
+    if (status.state === 'linking') return 'Waiting for MDBList…'
     if (status.state === 'checking') return 'Checking the key…'
     return 'Not connected'
   }
@@ -80,8 +80,8 @@
   // The notice is required by the Trakt API Use Policy.
   const traktDescription = 'Connect your Trakt account to scrobble the shows and movies you watch, and to resume them where you left off on another device.\nTsumi uses Trakt but is not endorsed or certified by Trakt.'
   const simklDescription = 'Connect your Simkl account to scrobble the anime, shows and movies you watch: Simkl shows what you are watching and marks it watched past 80%.'
-  $: mdblistDescription = mdblist.codeSignIn
-    ? 'Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with a code, or use your API key (MDBList > Preferences > API Access). Your account stays on this computer, encrypted.'
+  $: mdblistDescription = mdblist.signIn
+    ? 'Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with MDBList, or use your API key (MDBList > Preferences > API Access). Your account stays on this computer, encrypted.'
     : 'Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nThe key stays on this computer, encrypted.'
 </script>
 
@@ -185,19 +185,14 @@
     <div class='font-weight-semi-bold text-truncate mw-full mb-5' title={mdblistText}>{mdblistText}</div>
     {#if mdblist.available}
       {#if mdblist.state === 'linking'}
-        {#if mdblist.code}
-          <div class='text-muted mb-5 text-md-right'>Sign in to MDBList in your browser and enter this code, then come back here.</div>
-          <div class='font-size-24 font-weight-bold mb-5' style='user-select: all; letter-spacing: 0.08em;' title='Code to enter on MDBList'>{mdblist.code}</div>
-        {/if}
+        <div class='text-muted mb-5 text-md-right'>Sign in to MDBList and allow Tsumi in your browser, then come back here.</div>
         <div class='d-flex'>
-          {#if mdblist.code}
-            <button type='button' use:click={mdblistOpenSignIn} class='btn btn-primary d-flex align-items-center justify-content-center mr-10'><span class='text-truncate'>Open MDBList again</span></button>
-          {/if}
+          <button type='button' use:click={mdblistOpenSignIn} class='btn btn-primary d-flex align-items-center justify-content-center mr-10'><span class='text-truncate'>Open MDBList again</span></button>
           <button type='button' use:click={mdblistCancel} class='btn btn-danger d-flex align-items-center justify-content-center'><span class='text-truncate'>Cancel</span></button>
         </div>
       {:else if mdblist.state === 'connected'}
         <button type='button' use:click={mdblistUnlink} class='btn btn-danger d-flex align-items-center justify-content-center'><span class='text-truncate'>Disconnect</span></button>
-      {:else if mdblist.codeSignIn && !mdblistUseKey}
+      {:else if mdblist.signIn && !mdblistUseKey}
         <button type='button' use:click={mdblistLink} class='btn btn-primary d-flex align-items-center justify-content-center'><span class='text-truncate'>Connect</span></button>
         <button type='button' use:click={() => { mdblistUseKey = true }} class='btn btn-link px-0 mt-5'><span class='text-truncate'>Use an API key instead</span></button>
       {:else}
@@ -207,8 +202,8 @@
         </form>
         <div class='d-flex mt-5'>
           <button type='button' use:click={() => IPC.emit('open', 'https://mdblist.com/preferences/#api')} class='btn btn-link px-0'><span class='text-truncate'>Get your API key</span></button>
-          {#if mdblist.codeSignIn}
-            <button type='button' use:click={() => { mdblistUseKey = false }} class='btn btn-link px-0 ml-10' disabled={mdblist.state === 'checking'}><span class='text-truncate'>Sign in with a code instead</span></button>
+          {#if mdblist.signIn}
+            <button type='button' use:click={() => { mdblistUseKey = false }} class='btn btn-link px-0 ml-10' disabled={mdblist.state === 'checking'}><span class='text-truncate'>Sign in with MDBList instead</span></button>
           {/if}
         </div>
       {/if}

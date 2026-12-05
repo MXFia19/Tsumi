@@ -123,7 +123,7 @@ export default class App {
   trakt = new Trakt(this.mainWindow)
   simkl = new Simkl(this.mainWindow)
   mdblist = new MDBList(this.mainWindow)
-  protocol = new Protocol(this.mainWindow, link => this.trakt.callback(link))
+  protocol = new Protocol(this.mainWindow, { trakt: link => this.trakt.callback(link), mdblist: link => this.mdblist.callback(link) })
   updater = new Updater(this.mainWindow)
   dialog = new Dialog()
   downloads = new DownloadManager(this.mainWindow)

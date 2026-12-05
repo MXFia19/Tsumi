@@ -1,15 +1,19 @@
 import { app, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { DEVICE_GRANT, parseDeviceStart, deviceOutcome, oauthErrorWord, cleanApiKey, formBody } from './deviceAuth.js'
+import { MDBLIST_REDIRECT_URI, mdblistAuthorizeUrl, oauthErrorWord, cleanApiKey, formBody } from './deviceAuth.js'
+import { createPkce, parseCallback } from './traktAuth.js'
 import { saveSecret, loadSecret, deleteSecret } from './secretFile.js'
 
 /* global __MDBLIST_CLIENT_ID__ */
 // Injected at build time from the MDBLIST_CLIENT_ID environment variable (electron/webpack.config.cjs, DefinePlugin): the
-// Client ID of a "Device Code App" registered on mdblist.com/developer. Empty: no sign-in with a code in this build, the
-// API key of the user still works. There is no client secret.
+// Client ID of a "Public PKCE App" registered on mdblist.com/developer, with the redirect URI
+// https://mxfia19.github.io/Tsumi/mdblist/. Empty: no sign-in with MDBList in this build, the API key of the user still
+// works. There is no client secret.
 const CLIENT_ID = typeof __MDBLIST_CLIENT_ID__ === 'string' ? __MDBLIST_CLIENT_ID__ : ''
 
 const API = 'https://api.mdblist.com'
+/** A sign-in started in the browser is abandoned after this long. */
+const LINK_TIMEOUT_MS = 10 * 60_000
 
 /** @param {number} ms */
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -23,8 +27,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
  * MDBList account of the app, two ways to connect:
- * - a code typed on mdblist.com/oauth/device (OAuth device flow, when the build has a Client ID): access tokens last
- *   30 days and are refreshed;
+ * - sign-in with MDBList (authorization code flow and PKCE, when the build has a Client ID): the authorize page opens
+ *   in the browser, MDBList redirects to https://mxfia19.github.io/Tsumi/mdblist/, which opens
+ *   tsumi://mdblist/callback, routed here by protocol.js. Access tokens last 30 days and are refreshed;
  * - the personal API key of the user (mdblist.com/preferences, "API Access"), checked with GET /user.
  * The account is encrypted with safeStorage in userData, and every API request of the renderer
  * (common/modules/sync/mdblist.js) goes through here so the tokens and the key never go back to the page. MDBList
@@ -32,7 +37,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
  * anyway.
  */
 export default class MDBList {
-  codeSignIn = !!CLIENT_ID
+  signIn = !!CLIENT_ID
   /** @type {MDBListAccount | null} */
   account = null
   accountPath = join(app.getPath('userData'), 'mdblist-key')
@@ -40,8 +45,9 @@ export default class MDBList {
   state = 'disconnected'
   error = ''
   /**
-   * Sign-in with a code waiting for the user. The device code belongs to this attempt only: kept in this process.
-   * @type {{ deviceCode: string, userCode: string, url: string, expiresAt: number, interval: number, timer: ReturnType<typeof setTimeout> | null } | null}
+   * Sign-in waiting for the browser. The verifier and state belong to this attempt only: kept in memory, never sent to
+   * the page.
+   * @type {{ url: string, expiresAt: number, verifier: string, state: string, timer: ReturnType<typeof setTimeout> } | null}
    */
   linking = null
   /** Incremented by link / connect / cancel / unlink, so a running request doesn't apply its result. */
@@ -80,10 +86,9 @@ export default class MDBList {
   status () {
     return {
       available: true,
-      codeSignIn: this.codeSignIn,
+      signIn: this.signIn,
       state: this.state,
       user: this.account?.user || '',
-      code: this.linking?.userCode || '',
       expiresAt: this.linking?.expiresAt || 0,
       error: this.error
     }
@@ -113,7 +118,7 @@ export default class MDBList {
   }
 
   /**
-   * OAuth request (device, token, refresh, revoke): form-encoded, with the Client ID only. The OAuth paths need their
+   * OAuth request (token exchange, refresh, revoke): form-encoded, with the Client ID only. The OAuth paths need their
    * trailing slash.
    * @param {string} path
    * @param {Record<string, string>} fields
@@ -138,74 +143,70 @@ export default class MDBList {
     return { status: res.status, user: name.slice(0, 80) }
   }
 
-  // Sign-in with a code
+  // Sign-in with MDBList
 
-  /** Starts a sign-in: asks MDBList for a code, opens its page in the browser and waits for the user to allow the app. */
-  async link () {
-    if (!this.codeSignIn || this.state === 'linking') return
-    const generation = ++this.generation
+  /** Starts a sign-in: opens the authorize page of MDBList in the browser and waits for tsumi://mdblist/callback. */
+  link () {
+    if (!this.signIn || this.state === 'linking') return
+    this.generation++
     this.error = ''
+    const { verifier, challenge, state } = createPkce()
+    const url = mdblistAuthorizeUrl({ clientId: CLIENT_ID, state, challenge })
+    const timer = setTimeout(() => this.endLink('MDBList did not answer in time, try again.'), LINK_TIMEOUT_MS)
+    timer.unref?.()
+    this.linking = { url, expiresAt: Date.now() + LINK_TIMEOUT_MS, verifier, state, timer }
     this.setState('linking')
+    shell.openExternal(url).catch(error => {
+      if (this.linking?.state === state) this.endLink(`Could not open the browser: ${error instanceof Error ? error.message : error}`)
+    })
+  }
+
+  /**
+   * tsumi://mdblist/callback?code=...&state=... (protocol.js, opened by the redirect page). Ignored when no sign-in is
+   * waiting or when the state is another one (an old or forged link).
+   * @param {string} link
+   */
+  async callback (link) {
+    const result = parseCallback(link)
+    const linking = this.linking
+    if (!result || !linking || !result.state || result.state !== linking.state) return
+    ipcMain.emit('window-show')
+    clearTimeout(linking.timer)
+    this.linking = null // the code and the verifier are single-use
+    if (result.error || !result.code) {
+      this.endLink(result.error === 'access_denied' ? 'Access was denied on MDBList.' : `MDBList could not sign you in (${oauthErrorWord(result) || 'unknown error'}), try again.`)
+      return
+    }
+    const generation = ++this.generation
     try {
-      const res = await this.postAuth('/oauth/device-authorization/', { client_id: CLIENT_ID, scope: 'write' })
+      const res = await this.postAuth('/oauth/token/', {
+        grant_type: 'authorization_code',
+        code: result.code,
+        redirect_uri: MDBLIST_REDIRECT_URI,
+        client_id: CLIENT_ID,
+        code_verifier: linking.verifier
+      })
       const answer = await res.json().catch(() => null)
       if (generation !== this.generation) return
-      const start = res.ok ? parseDeviceStart(answer) : null
-      if (!start) {
+      if (!res.ok) {
         this.endLink(`MDBList refused the sign-in (${oauthErrorWord(answer) || res.status}), try again.`)
         return
       }
-      this.linking = { deviceCode: start.deviceCode, userCode: start.userCode, url: start.url, expiresAt: Date.now() + start.expiresIn * 1000, interval: start.interval, timer: null }
-      this.setState('linking')
-      shell.openExternal(start.url).catch(() => {}) // the code is shown in Settings too, with "Open MDBList again"
-      this.schedulePoll(generation)
+      const account = this.oauthAccount(answer)
+      if (!account) {
+        this.endLink('MDBList sent an unreadable answer, try again.')
+        return
+      }
+      try {
+        account.user = (await this.fetchUser(account)).user
+      } catch {}
+      if (generation !== this.generation) return
+      this.saveAccount(account)
+      this.endLink()
     } catch (error) {
-      if (generation === this.generation) this.endLink(`Could not reach MDBList: ${error instanceof Error ? error.message : error}`)
+      if (generation !== this.generation) return
+      this.endLink(`Could not reach MDBList: ${error instanceof Error ? error.message : error}`)
     }
-  }
-
-  /** @param {number} generation */
-  schedulePoll (generation) {
-    const linking = this.linking
-    if (!linking || generation !== this.generation) return
-    if (Date.now() >= linking.expiresAt) {
-      this.endLink('The MDBList code expired, try again.')
-      return
-    }
-    linking.timer = setTimeout(() => this.poll(generation), linking.interval * 1000)
-    linking.timer.unref?.()
-  }
-
-  /** @param {number} generation */
-  async poll (generation) {
-    const linking = this.linking
-    if (!linking || generation !== this.generation) return
-    /** @type {Response | null} */
-    let res = null
-    let answer = null
-    try {
-      res = await this.postAuth('/oauth/token/', { grant_type: DEVICE_GRANT, device_code: linking.deviceCode, client_id: CLIENT_ID })
-      answer = await res.json().catch(() => null)
-    } catch {}
-    if (generation !== this.generation || this.linking !== linking) return
-    const outcome = deviceOutcome(res?.status ?? 0, answer)
-    if (outcome === 'pending' || outcome === 'slow') {
-      if (outcome === 'slow') linking.interval += 5
-      this.schedulePoll(generation)
-      return
-    }
-    if (outcome === 'expired') return this.endLink('The MDBList code expired, try again.')
-    if (outcome === 'denied') return this.endLink('Access was denied on MDBList.')
-    if (outcome !== 'done') return this.endLink(`MDBList refused the sign-in (${oauthErrorWord(answer) || res?.status || 'no answer'}), try again.`)
-    const account = this.oauthAccount(answer)
-    if (!account) return this.endLink('MDBList sent an unreadable answer, try again.')
-    this.linking = null
-    try {
-      account.user = (await this.fetchUser(account)).user
-    } catch {}
-    if (generation !== this.generation) return
-    this.saveAccount(account)
-    this.endLink()
   }
 
   /**
@@ -217,16 +218,17 @@ export default class MDBList {
     const access = oauth?.access_token
     const refresh = oauth?.refresh_token || previous?.refresh
     if (typeof access !== 'string' || !access || typeof refresh !== 'string' || !refresh) return null
+    // MDBList access tokens last 30 days.
     const expiresIn = Number(oauth.expires_in) > 0 ? Number(oauth.expires_in) : 30 * 86_400
     return { kind: 'oauth', access, refresh, expiresAt: Date.now() + expiresIn * 1000, user: previous?.user || '' }
   }
 
   /**
-   * Stops waiting for the user.
+   * Stops waiting for the browser.
    * @param {string} [error]
    */
   endLink (error = '') {
-    if (this.linking?.timer) clearTimeout(this.linking.timer)
+    if (this.linking) clearTimeout(this.linking.timer)
     this.linking = null
     this.error = error
     this.setState(this.account ? 'connected' : 'disconnected')
@@ -252,7 +254,7 @@ export default class MDBList {
       return this.status()
     }
     const generation = ++this.generation
-    if (this.linking?.timer) clearTimeout(this.linking.timer)
+    if (this.linking) clearTimeout(this.linking.timer)
     this.linking = null
     this.error = ''
     this.setState('checking')
@@ -286,7 +288,7 @@ export default class MDBList {
   unlink () {
     this.generation++
     const account = this.account
-    if (this.linking?.timer) clearTimeout(this.linking.timer)
+    if (this.linking) clearTimeout(this.linking.timer)
     this.linking = null
     this.account = null
     this.refreshing = null
@@ -297,7 +299,7 @@ export default class MDBList {
   }
 
   /**
-   * Refreshes the access token of a sign-in with a code; a refused refresh token disconnects the account.
+   * Refreshes the access token of a sign-in with MDBList; a refused refresh token disconnects the account.
    * @returns {Promise<boolean>}
    */
   refresh () {

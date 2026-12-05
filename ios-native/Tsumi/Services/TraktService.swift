@@ -50,14 +50,15 @@ enum TraktPKCE {
     return components?.url
   }
 
-  /// tsumi://trakt/... links.
-  static func isCallback(_ url: URL) -> Bool {
-    url.scheme?.lowercased() == callbackScheme && url.host?.lowercased() == "trakt"
+  /// tsumi://trakt/... links (tsumi://mdblist/... for the MDBList sign-in).
+  static func isCallback(_ url: URL, host: String = "trakt") -> Bool {
+    url.scheme?.lowercased() == callbackScheme && url.host?.lowercased() == host
   }
 
-  /// code / state / error of tsumi://trakt/callback?code=...&state=...; nil without a code or an error.
-  static func callback(_ url: URL) -> (code: String, state: String, error: String)? {
-    guard isCallback(url), let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+  /// code / state / error of tsumi://trakt/callback?code=...&state=... (or tsumi://mdblist/callback); nil without a
+  /// code or an error.
+  static func callback(_ url: URL, host: String = "trakt") -> (code: String, state: String, error: String)? {
+    guard isCallback(url, host: host), let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
     func value(_ name: String) -> String {
       var text = (items.first(where: { $0.name == name })?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       while text.hasSuffix("/") { text.removeLast() }
@@ -82,13 +83,21 @@ enum TraktPKCE {
   }
 }
 
-/// ASWebAuthenticationSession of the Trakt sign-in. The authorize page ends on the https redirect page, which navigates
-/// to tsumi://trakt/callback: the session catches that link (callbackURLScheme "tsumi") and closes. Can be cancelled
-/// (Cancel in Settings, task cancellation) or completed by a callback that reached the app through onOpenURL.
+/// ASWebAuthenticationSession of the Trakt and MDBList sign-ins. The authorize page ends on the https redirect page,
+/// which navigates to tsumi://trakt/callback (tsumi://mdblist/callback): the session catches that link
+/// (callbackURLScheme "tsumi") and closes. Can be cancelled (Cancel in Settings, task cancellation) or completed by a
+/// callback that reached the app through onOpenURL.
 @MainActor
 final class TraktWebAuthenticator: NSObject, ASWebAuthenticationPresentationContextProviding {
   private var session: ASWebAuthenticationSession?
   private var continuation: CheckedContinuation<URL, Error>?
+  /// "Trakt" or "MDBList", for the error message.
+  private let serviceName: String
+
+  init(serviceName: String = "Trakt") {
+    self.serviceName = serviceName
+    super.init()
+  }
 
   func authenticate(url: URL) async throws -> URL {
     try await withTaskCancellationHandler {
@@ -106,7 +115,7 @@ final class TraktWebAuthenticator: NSObject, ASWebAuthenticationPresentationCont
         session.prefersEphemeralWebBrowserSession = false
         self.session = session
         if !session.start() {
-          self.finish(.failure(ServiceError.api("Could not open the Trakt sign-in page.")), closeSession: false)
+          self.finish(.failure(ServiceError.api("Could not open the \(self.serviceName) sign-in page.")), closeSession: false)
         }
       }
     } onCancel: {
@@ -116,7 +125,8 @@ final class TraktWebAuthenticator: NSObject, ASWebAuthenticationPresentationCont
     }
   }
 
-  /// A tsumi://trakt/callback link that reached the app outside of the session (onOpenURL). Returns false when no
+  /// A tsumi://trakt/callback (tsumi://mdblist/callback) link that reached the app outside of the session (onOpenURL).
+  /// Returns false when no
   /// sign-in is waiting.
   func deliver(_ url: URL) -> Bool {
     guard continuation != nil else { return false }

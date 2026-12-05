@@ -23,8 +23,11 @@ export default class Protocol {
     malanime: id => this.window.webContents.send('open-anime', { id, mal: true }),
     search: id => this.play(id),
     w2g: link => this.window.webContents.send('w2glink', link),
-    // Trakt sign-in: tsumi://trakt/callback?code=...&state=... (docs/trakt/index.html), handled by trakt.js in this process.
-    trakt: link => this.onTrakt?.(link),
+    // Trakt and MDBList sign-ins: tsumi://trakt/callback?code=...&state=... (docs/trakt/index.html) and
+    // tsumi://mdblist/callback?... (docs/mdblist/index.html), handled by trakt.js and mdblist.js in this process. Each
+    // one only accepts the state of the sign-in it is waiting for.
+    trakt: link => this.callbacks.trakt?.(link),
+    mdblist: link => this.callbacks.mdblist?.(link),
     schedule: () => this.window.webContents.send('schedule'),
     update: () => ipcMain.emit('quit-and-install'),
     changelog: () => openExternal(RELEASES_URL),
@@ -35,11 +38,12 @@ export default class Protocol {
 
   /**
    * @param {import('electron').BrowserWindow} window
-   * @param {(link: string) => void} [onTrakt] receives the rest of tsumi://trakt/ links ("callback?code=...&state=...")
+   * @param {{ trakt?: (link: string) => void, mdblist?: (link: string) => void }} [callbacks] receive the rest of
+   *   tsumi://trakt/ and tsumi://mdblist/ links ("callback?code=...&state=...")
    */
-  constructor (window, onTrakt) {
+  constructor (window, callbacks = {}) {
     this.window = window
-    this.onTrakt = onTrakt
+    this.callbacks = callbacks
 
     app.on('open-url', (event, url) => {
       event.preventDefault()
