@@ -205,3 +205,17 @@ Pure rules in `W2GSyncV24.swift`, aligned with the v2.4 part of `sync.js` (same 
 | v2.4.16 | `countdown` only applied on the lobby media | `receivedCountdown` + `W2GSync.appliesCountdown` | Done |
 
 Settings keys added: `w2gVoiceDucking` (default true), `w2gPushToTalk` (default false). `w2gPushToTalkKey` is desktop only. `Info.plist`: `NSMicrophoneUsageDescription`.
+
+## v2.8 (stream links for the website), 2026-12-08
+
+Pure rules in `W2GSyncV28.swift`, aligned with `sync.js` (`LINKS_FEATURE`, `LINK_NEEDS`, `MAX_LINK_*`, the `linkAsk` cleaner, `RATE_LIMITS.relay`) and `links.js` (`isPublicLink`, `hostsOf` → `linkHosts`, `guessLinkType`, `shareableLink`), same rules. The v2.7 video relay (the desktop app streams its own video to the website) has no iOS part: the website asks an iPhone only for its link.
+
+| # | PROTOCOL section | Swift | Status |
+|---|---|---|---|
+| v2.8.1 | `init.features` has `"links"` | `W2GSync.features` | Done |
+| v2.8.2 | `linkAsk { id }` (rate class `relay`: burst 6, 0.2/s) → `linkInfo { id, mediaKey, url, type, needs, subtitles }` or `linkInfo { id, reason }` (off / idle / private) on the same link | `validateEvent`, `rateClass`, `receivedLinkAsk` | Done (not tested against the website on a device) |
+| v2.8.3 | Never given: local or private hosts, file links (downloads), a user name or password in the link, an account key in the query, links and subtitles on a Stremio addon's host, a stream opened with a header other than the harmless ones and Referer / Origin / User-Agent (only their names go, in `needs`) | `W2GSync.shareableLink`, `AppWiring` `client.linkSource` (installed and loaded Stremio addons) | Done |
+| v2.8.4 | "X got the link of your episode, to watch it on the website", once per member | `linkAnnounced` | Done |
+| v2.8.5 | Setting "Share My Episode With the Website" (`w2gRelay`, default on): off answers `reason: off` | `SettingsValues.w2gRelay`, `ShellWatchTogetherSettingsSection` | Done |
+
+Settings key added: `w2gRelay` (default true, same key as util.js).

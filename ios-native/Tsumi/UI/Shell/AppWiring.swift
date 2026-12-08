@@ -87,6 +87,22 @@ enum AppWiring {
         source: snapshot.source
       )
     }
+    // v2.8: what the player plays, for the members watching from the website (PlayerPage.svelte w2gLinkStream).
+    // W2GSync.shareableLink decides what is given: never a downloaded file, a link of a Stremio addon (its address
+    // carries the addon's configuration) or a stream opened with a cookie or a key.
+    client.linkSource = {
+      guard let controller = lobbyController, let server = controller.session.currentServer else { return nil }
+      let subtitles = controller.session.subtitleURL.map { [W2GLinkSubtitle(url: $0.absoluteString, label: "")] } ?? []
+      let manager = ExtensionManager.shared
+      let addons = manager.installed.filter { $0.kind == .stremio }.map(\.url)
+        + manager.loaded.values.compactMap { $0.stremioAddon?.base }
+      return W2GLinkStream(
+        url: server.url.absoluteString,
+        headers: server.headers,
+        subtitles: subtitles,
+        privateHosts: W2GSync.linkHosts(addons)
+      )
+    }
     client.onRemoteIndex = { index in
       ShellPlayback.applyRemoteIndex(index)
     }

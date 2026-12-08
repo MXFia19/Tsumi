@@ -7,8 +7,8 @@ import Foundation
 // `nextEpisodeOf`, `nextEpisodeTarget`, `acceptsQueue`, `appliesCountdown`), same thresholds and texts.
 
 extension W2GSync {
-  /// `init.features` sent by this client.
-  static let features = ["voice", "queue"]
+  /// `init.features` sent by this client (v2.8: "links", answers `linkAsk`, W2GSyncV28.swift).
+  static let features = ["voice", "queue", "links"]
 
   /// A transmitting microphone whose peak level reaches this is speaking...
   static let voiceSpeakingLevel: Double = 0.05

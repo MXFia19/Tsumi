@@ -59,6 +59,9 @@ final class WatchTogetherClient {
   @ObservationIgnored var onPerformRequest: ((W2GRequestKind, Double?) -> Void)?
   /// What the local player is doing now; nil when there is no player (`idle`).
   @ObservationIgnored var localPlayback: (() -> W2GLocalPlayback?)?
+  /// v2.8: the stream the player plays (link, headers, subtitles), for the members watching from the website; nil when
+  /// there is none. `W2GSync.shareableLink` decides what is given.
+  @ObservationIgnored var linkSource: (() -> W2GLinkStream?)?
   /// Remote file index change (playlist position in the player).
   @ObservationIgnored var onRemoteIndex: ((Int) -> Void)?
   /// Toast request (title, message).
@@ -194,6 +197,8 @@ final class WatchTogetherClient {
   /// Rate limits (W2GSync.rateLimits: hand-made events, v2.6 `init`, `ping` and voice offers), per transport peer then
   /// bucket: sending `init` again with other ids does not reset them.
   @ObservationIgnored private var rates: [String: [String: W2GRateBucket]] = [:]
+  /// v2.8: website members already told in the chat that they got the link of our episode.
+  @ObservationIgnored private var linkAnnounced: Set<String> = []
   /// v2.6 hand-off when the app goes to the background: the check waits for the player's own background pause.
   @ObservationIgnored private var backgroundHandOff: Task<Void, Never>?
   @ObservationIgnored private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
@@ -353,6 +358,7 @@ final class WatchTogetherClient {
     mode = .everyone
     hostTentative = false
     rates = [:]
+    linkAnnounced = []
     electionSkip = []
     tentativeTask?.cancel()
     tentativeTask = nil
@@ -1192,6 +1198,33 @@ final class WatchTogetherClient {
     forgetVoice(key)
   }
 
+  // MARK: v2.8 stream links
+
+  /// A member watching from the website asks for the link of our episode (w2g.js #onLinkAsk): given when the setting
+  /// allows it and `W2GSync.shareableLink` finds nothing of the user's in it, else the reason it is not. Only the
+  /// header names leave the device, never their values.
+  private func receivedLinkAsk(id: String, from key: String, peerId: String) {
+    guard memberOf(key)?.isShadow == false else { return }
+    let answer: W2GLinkAnswer
+    if !AppSettings.shared.values.w2gRelay {
+      answer = .refused(.off)
+    } else if local.state == .idle || local.mediaKey.isEmpty {
+      answer = .refused(.idle)
+    } else {
+      answer = W2GSync.shareableLink(linkSource?())
+    }
+    switch answer {
+    case .refused(let reason):
+      sendEvent(to: peerId, type: "linkInfo", payload: reason.json(id: id))
+    case .link(let link):
+      sendEvent(to: peerId, type: "linkInfo", payload: link.json(id: id, mediaKey: local.mediaKey))
+      // Once per member: the link is someone else's to open now.
+      guard !linkAnnounced.contains(key) else { return }
+      linkAnnounced.insert(key)
+      system("\(nameOf(key)) got the link of your episode, to watch it on the website")
+    }
+  }
+
   /// #onMsg: malformed or unknown messages are ignored.
   private func received(_ value: W2GJSON, from peerId: String) {
     let event: W2GJSON
@@ -1278,6 +1311,8 @@ final class WatchTogetherClient {
       if isHost, let id = W2GSync.queueId(payload["id"]) {
         _ = hostQueueChange(.remove(id: id, by: userId, byHost: false))
       }
+    case "linkAsk":
+      if let id = W2GSync.wireId(payload["id"]) { receivedLinkAsk(id: id, from: key, peerId: peerId) }
     default:
       break
     }

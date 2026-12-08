@@ -31,6 +31,7 @@ struct SettingsValues: Codable, Equatable {
   var w2gTurnUrl = ""                // optional TURN relay (turn: / turns: URL) when links can't connect directly (PROTOCOL.md v2.5)
   var w2gTurnUsername = ""
   var w2gTurnCredential = ""         // stored in the Keychain, not in the settings blob (W2GTurnCredentialStore)
+  var w2gRelay = true                // give website members the link of the episode we play (PROTOCOL.md v2.8)
 
   // Interface
   var titleLang: TitleLanguage = .english
@@ -94,7 +95,7 @@ struct SettingsValues: Codable, Equatable {
     case onlineSubtitlesAuto
     case playerHoldSpeedUp, playerHoldSpeed
     case w2gAutoSync, w2gDisplayName, w2gWatchOnMyOwn, w2gVoiceDucking, w2gPushToTalk
-    case w2gTurnUrl, w2gTurnUsername, w2gTurnCredential
+    case w2gTurnUrl, w2gTurnUsername, w2gTurnCredential, w2gRelay
     case titleLang, bannerProvider, hideMyAnime, cardPreview, cardAudio, toggleList, uiScale, accentColor
     case adult, hentaiBanner, toasts, homeSections, customSections, westernSections
     case spoilers, spoilerStatus
@@ -117,7 +118,7 @@ struct SettingsValues: Codable, Equatable {
       .onlineSubtitlesAuto,
       .playerHoldSpeedUp, .playerHoldSpeed,
       .w2gAutoSync, .w2gDisplayName, .w2gWatchOnMyOwn, .w2gVoiceDucking, .w2gPushToTalk,
-      .w2gTurnUrl, .w2gTurnUsername, .w2gTurnCredential,
+      .w2gTurnUrl, .w2gTurnUsername, .w2gTurnCredential, .w2gRelay,
       .titleLang, .bannerProvider, .hideMyAnime, .cardPreview, .cardAudio, .toggleList, .uiScale, .accentColor,
       .adult, .hentaiBanner, .toasts, .homeSections, .customSections, .westernSections,
       .spoilers, .spoilerStatus,
@@ -159,6 +160,7 @@ extension SettingsValues {
     w2gTurnUsername = container.settingsValue(String.self, .w2gTurnUsername) ?? w2gTurnUsername
     // Left out of the settings exports: importing one keeps the credential of this device.
     w2gTurnCredential = container.settingsValue(String.self, .w2gTurnCredential) ?? W2GTurnCredentialStore.load() ?? w2gTurnCredential
+    w2gRelay = container.svcLossyBool(.w2gRelay) ?? w2gRelay
 
     titleLang = container.settingsValue(TitleLanguage.self, .titleLang) ?? titleLang
     bannerProvider = container.settingsValue(String.self, .bannerProvider) ?? bannerProvider

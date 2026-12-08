@@ -159,6 +159,12 @@ struct ShellWatchTogetherSettingsSection: View {
         description: "In Watch Together voice chat, your microphone only sends sound while you hold the talk button.",
         isOn: ShellBind.value(\.w2gPushToTalk)
       )
+      // SocialTab.svelte w2gRelay (PROTOCOL.md v2.8 stream links; the v2.7 video relay is desktop only).
+      ShellSettingToggle(
+        title: "Share My Episode With the Website",
+        description: "Members who joined your Watch Together lobby from the website, without the app, get the link of the episode you play, and their browser plays it when it can. Links opened with something of yours (downloads, an addon or debrid key, a cookie) are never given.",
+        isOn: ShellBind.value(\.w2gRelay)
+      )
       // SocialTab.svelte w2gTurnUrl / w2gTurnUsername / w2gTurnCredential (PROTOCOL.md v2.5, optional, empty by default).
       VStack(alignment: .leading, spacing: 6) {
         Text("TURN Server")

@@ -47,7 +47,9 @@ extension W2GSync {
     "user": W2GRateLimit(burst: rateBurst, perSecond: ratePerSecond),
     "init": W2GRateLimit(burst: 5, perSecond: 0.2),
     "ping": W2GRateLimit(burst: 5, perSecond: 1),
-    "voiceOffer": W2GRateLimit(burst: 6, perSecond: 0.5)
+    "voiceOffer": W2GRateLimit(burst: 6, perSecond: 0.5),
+    // v2.8: `linkAsk` (sync.js RATE_LIMITS.relay, shared with the v2.7 video relay asks this app doesn't answer).
+    "relay": W2GRateLimit(burst: 6, perSecond: 0.2)
   ]
 
   /// Which bucket of `rateLimits` a validated event uses, nil when it is not limited.
@@ -55,6 +57,7 @@ extension W2GSync {
     if userEvents.contains(type) { return "user" }
     if type == "init" || type == "ping" { return type }
     if type == "voiceSignal", payload["sdp"]?["type"]?.stringValue == "offer" { return "voiceOffer" }
+    if type == "linkAsk" { return "relay" }
     return nil
   }
 

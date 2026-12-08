@@ -365,6 +365,11 @@ extension W2GSync {
     case "queueRemove":
       guard let id = wireId(payload["id"]) else { return nil }
       return .dict([("id", .text(id))])
+    // v2.8 (W2GSyncV28.swift): a website member asks for the link of our episode. `linkInfo` is only read by the
+    // website, an app never asks for a link.
+    case "linkAsk":
+      guard let id = wireId(payload["id"]) else { return nil }
+      return .dict([("id", .text(id))])
     default:
       return nil
     }
