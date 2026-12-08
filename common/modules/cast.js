@@ -10,13 +10,14 @@
 import { writable } from 'simple-store-svelte'
 import { toast } from 'svelte-sonner'
 import Debug from 'debug'
+import { SUPPORTS } from '@/modules/support.js'
 import { trackToVtt, cueCount } from '@/modules/vtt.js'
 import { SETTING_TO_ISO, normalizeLanguage } from '@/modules/onlinesubs/core.js'
 
 const debug = Debug('ui:cast')
 
 const ipc = typeof window !== 'undefined' ? window.IPC : null
-export const castSupported = !!(ipc?.invoke && typeof window !== 'undefined' && window.electron)
+export const castSupported = !!(SUPPORTS.cast && ipc?.invoke && typeof window !== 'undefined' && window.electron)
 
 /** @type {import('simple-store-svelte').Writable<any[]>} */
 export const castDevices = writable([])

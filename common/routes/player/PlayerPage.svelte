@@ -509,6 +509,11 @@
   let streamToken = 0
   /** Same episode reloaded (server switch, retry...): { time, paused, stream } applied on its loadedmetadata. */
   let pendingRestore = null
+  /**
+   * TV, stream unloaded while away from the player (releaseStream): where to load it again.
+   * @type {{ time: number, resume: boolean, token: number } | null}
+   */
+  let released = null
   /** Last position the video really played at (kept when a load fails, for the next server / retry). */
   let lastGoodTime = 0
   /** The episode had its first loadedmetadata (resume, autoplay, prompts done): a reload restores where it was. */
@@ -529,6 +534,7 @@
     resumeOffer = null
     dismissStreamError()
     pendingRestore = null
+    released = null
     lastGoodTime = 0
     episodeLoaded = false
     canPlay = false
@@ -718,6 +724,44 @@
     const restore = reloadRestore(false)
     startStream(activeStream(), restore && { ...restore, paused: false })
   }
+
+  // ---- TV (MediaHandler releaseHidden; never on PC): a player left with Back stays loaded for "Now playing", with its
+  // decoder and the buffered minutes. Once it has been away RELEASE_DELAY and is paused (or done: an episode still
+  // playing out of sight is still listened to), its stream is unloaded, and loaded again where it was when the player
+  // shows again: playing if leaving had paused it (pagePause). Not during Watch Together (the lobby keeps driving the
+  // player) nor casting.
+  export let releaseHidden = false
+  const RELEASE_DELAY = 30_000
+  let releaseTimer
+  $: watchRelease(releaseHidden && $page !== page.PLAYER)
+  function watchRelease (away) {
+    clearTimeout(releaseTimer)
+    if (away) releaseTimer = setTimeout(releaseStream, RELEASE_DELAY)
+    else if (released) restoreStream()
+  }
+  function releaseStream () {
+    if (!releaseHidden || $page === page.PLAYER || released || !current || !video?.currentSrc) return
+    if (!episodeLoaded || pendingRestore || externalPlayback || state.value || $castState.active) return
+    if (!video.paused && !video.ended) {
+      releaseTimer = setTimeout(releaseStream, RELEASE_DELAY)
+      return
+    }
+    released = { time: currentPosition(), resume: pagePaused === 2, token: loadToken }
+    pagePaused = 0
+    streamToken++
+    stopThumbnails()
+    stopStream(video)
+    // No source at all (not even the empty one stopStream sets): the element lets go of its decoder.
+    video.removeAttribute('src')
+    video.load()
+  }
+  function restoreStream () {
+    const restore = released
+    released = null
+    if (restore.token !== loadToken || !current || externalPlayback) return
+    startStream(activeStream(), { time: restore.time, paused: !restore.resume })
+  }
+  onDestroy(() => clearTimeout(releaseTimer))
 
   // ---- HLS (hls.js instance streaming.js attaches to the video as video._hlsInstance): quality menu, fatal errors.
   /** quality menu entries ({ index, label }, best first), empty when the stream has a single quality */

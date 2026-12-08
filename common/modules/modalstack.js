@@ -93,15 +93,21 @@ function handleEscape (event) {
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"], [disabled])'
 
-/** Focus the control of a layer marked data-autofocus, else its first visible control, unless focus is already inside. */
-function focusInside (node) {
+/**
+ * Focus the control of a layer marked data-autofocus, else its first visible control, unless focus is already inside.
+ * Also used by the D-pad (click.js) when focus is outside the top layer.
+ * @param {HTMLElement} node
+ * @returns {boolean} Focus is inside the layer
+ */
+export function focusInside (node) {
   const active = document.activeElement
-  if (active && active !== document.body && node.contains(active)) return
+  if (active && active !== document.body && node.contains(active)) return true
   for (const element of [...node.querySelectorAll('[data-autofocus]'), ...node.querySelectorAll(FOCUSABLE)]) {
     if (element.matches(':disabled') || element.checkVisibility?.({ visibilityProperty: true }) === false) continue
     element.focus({ preventScroll: true })
-    if (document.activeElement === element) return
+    if (document.activeElement === element) return true
   }
+  return false
 }
 
 // Focus goes back to where it was after keyboard / D-pad use only: with a mouse, the focused card would open its
@@ -130,9 +136,16 @@ export function modalLayer (node, params = {}) {
 
   function open (priority) {
     layer = addLayer(layers, { node, priority: priority ?? 100, restore: document.activeElement, close: () => close?.() })
-    // After the layer content rendered.
+    // After the layer content rendered, and once it shows: a soft modal stays visibility: hidden for the first frames
+    // of its fade-in (two on a webOS TV), which hides all its controls. Not when another layer is drawn above it.
+    let frames = 0
+    const focusWhenShown = () => {
+      if (!layer || topLayer() !== node) return
+      if (focusInside(node) || ++frames >= 30) return
+      focusFrame = requestAnimationFrame(focusWhenShown)
+    }
     cancelAnimationFrame(focusFrame)
-    focusFrame = requestAnimationFrame(() => { if (layer) focusInside(node) })
+    focusFrame = requestAnimationFrame(focusWhenShown)
   }
 
   function shut () {

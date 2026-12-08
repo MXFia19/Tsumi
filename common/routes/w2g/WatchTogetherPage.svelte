@@ -21,7 +21,11 @@
   export const w2gEmitter = sessionEmitter
   export const state = sessionState
 
-  function joinLobby (code) {
+  /**
+   * @param {string} [code] lobby code, omit to create a new lobby
+   * @param {{ copyInvite?: boolean }} [options] copyInvite: a new lobby copies its invite link (not on the TV, which shows its code)
+   */
+  export function joinLobby (code, { copyInvite = true } = {}) {
     debug('Joining lobby with code:', code)
     if (state.value) state.value.destroy()
     const w2g = new W2GClient(code, { displayName: settings.value.w2gDisplayName })
@@ -87,7 +91,7 @@
     })
     w2g.on('joinableRemoved', () => toast.dismiss(joinToastId))
 
-    if (!code) invite()
+    if (!code && copyInvite) invite()
   }
 
   w2gEmitter.on('player', (data) => state.value?.playerStateChanged(data))

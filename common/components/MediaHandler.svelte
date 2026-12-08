@@ -467,6 +467,8 @@
   import PlayerPage from '@/routes/player/PlayerPage.svelte'
 
   export let miniplayer = false
+  /** TV: unloads the stream of a player left a while (PlayerPage.svelte). */
+  export let releaseHidden = false
 </script>
 
-<PlayerPage files={$processed} playableFiles={$processedFiles} {miniplayer} media={$nowPlaying} bind:playFile on:current={handleCurrent} {updateCurrent} on:duration={handleRanged} />
+<PlayerPage files={$processed} playableFiles={$processedFiles} {miniplayer} {releaseHidden} media={$nowPlaying} bind:playFile on:current={handleCurrent} {updateCurrent} on:duration={handleRanged} />

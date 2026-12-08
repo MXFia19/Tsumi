@@ -81,7 +81,7 @@
     </div>
   {/if}
   <div class='d-flex flex-column align-items-start'>
-    {#each $profiles as profile}
+    {#each $profiles as profile ((isAniProfile(profile) ? 'al' : 'mal') + profile.viewer.data.Viewer.id)}
       <button type='button' class='profile-item {profile.reauth ? 'authenticate' : ''} box text-left pointer border-0 d-flex align-items-center justify-content-between position-relative flex-wrap z-1' data-toggle='tooltip' data-placement='top' data-title='Switch to Profile: {profile.viewer.data.Viewer.name}' class:not-reactive={!$reactive} use:click={() => switchProfile(profile)}>
         <div class='d-flex align-items-center flex-wrap'>
           <SmartImage class='h-50 w-50 ml-10 mt-5 mb-5 mr-10 rounded-circle bg-transparent' images={[profile.viewer.data.Viewer.avatar?.large, profile.viewer.data.Viewer.avatar?.medium, profile.viewer.data.Viewer.picture, './404_square.png']} />
@@ -112,7 +112,8 @@
           <h5 class='modal-title'>Log In</h5>
         {/if}
         <div class='mb-10 d-flex justify-content-center flex-row' class:mt-10={$currentProfile || $profiles.length > 0}>
-          <button class='btn anilist w-150 d-flex align-items-center justify-content-center' type='button' use:click={confirmAnilist}>
+          <!-- data-autofocus: the D-pad starts on the login choices, not on the close button (modules/modalstack.js). -->
+          <button class='btn anilist w-150 d-flex align-items-center justify-content-center' type='button' data-autofocus use:click={confirmAnilist}>
             <img class='al-logo rounded pointer-events-none z-10' src='./anilist_logo.png' alt='logo' />
           </button>
         </div>
@@ -199,6 +200,10 @@
   }
   .myanimelist {
     background-color: var(--myanimelist-color) !important;
+  }
+  /* The app's blue focus ring hardly shows on these blue buttons (from across the room on a TV). */
+  .anilist:focus-visible, .myanimelist:focus-visible {
+    box-shadow: inset 0 0 0 .3rem #fff !important;
   }
   @media (hover: hover) and (pointer: fine) {
     .anilist:hover {

@@ -20,7 +20,7 @@ const debug = Debug('ui:downloads')
 // offline (Helper.updateEntry) until the connection is back.
 
 /** Downloads need the Electron main process (not the legacy Android build). */
-export const downloadsSupported = !!window.IPC && !!window.electron && !SUPPORTS.isAndroid
+export const downloadsSupported = !!window.IPC && !!window.electron && !SUPPORTS.isAndroid && SUPPORTS.downloads
 
 /** Every download, oldest first. */
 export const downloads = writable([])

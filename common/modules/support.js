@@ -8,5 +8,7 @@ export const SUPPORTS = {
   discord: true,
   keybinds: true,
   isAndroid: false,
-  externalPlayer: true
+  externalPlayer: true,
+  downloads: true,
+  cast: true
 }

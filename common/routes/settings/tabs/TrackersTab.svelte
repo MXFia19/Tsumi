@@ -7,7 +7,7 @@
   import { traktStatus, traktLink, traktCancel, traktUnlink, traktOpenSignIn } from '@/modules/sync/trakt.js'
   import { simklStatus, simklLink, simklCancel, simklUnlink, simklOpenSignIn } from '@/modules/sync/simkl.js'
   import { mdblistStatus, mdblistConnect, mdblistLink, mdblistCancel, mdblistOpenSignIn, mdblistUnlink } from '@/modules/sync/mdblist.js'
-  import { IPC } from '@/modules/bridge.js'
+  import { IPC, VERSION } from '@/modules/bridge.js'
   import { pendingListUpdates, retryListUpdates, discardListUpdates } from '@/modules/sync/listqueue.js'
 
   export let settings
@@ -85,7 +85,9 @@
   const simklDescription = 'Connect your Simkl account to scrobble the anime, shows and movies you watch: Simkl shows what you are watching and marks it watched past 80%.'
   $: mdblistDescription = mdblist.signIn
     ? 'Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with MDBList, or use your API key (MDBList > Preferences > API Access). Your account stays on this computer, encrypted.'
-    : 'Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nThe key stays on this computer, encrypted.'
+    : 'Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\n' +
+      // On the TV, the key is kept by the app (webos/src/main/shims/secretFile.js): webOS has no encryption for it.
+      (VERSION.platform === 'webos' ? 'The key stays on this TV.' : 'The key stays on this computer, encrypted.')
 </script>
 
 <h4 class='mb-10 font-weight-bold'>AniList & MyAnimeList</h4>

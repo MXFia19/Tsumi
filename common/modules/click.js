@@ -1,5 +1,5 @@
 import { SUPPORTS } from '@/modules/support.js'
-import { topLayer } from '@/modules/modalstack.js'
+import { topLayer, focusInside } from '@/modules/modalstack.js'
 import { arrowKeyStaysInControl } from '@/modules/navkeys.js'
 
 let lastTapElement = null
@@ -192,7 +192,6 @@ export function focus (node, focusUpdate = noop) {
  * @param {Function} [hoverUpdate=noop] - The callback function to be executed on hover.
  */
 export function hover (node, hoverUpdate = noop) {
-  let pointerType = 'touch'
   if (!node.hasAttribute('tabindex')) node.tabIndex = 0
   node.role = 'button'
   node.addEventListener('pointerenter', e => {
@@ -204,7 +203,6 @@ export function hover (node, hoverUpdate = noop) {
       hoverUpdate(true)
       lastHoverElement = hoverUpdate
       lastTapCurrent = e.currentTarget
-      pointerType = e.pointerType
     }
   })
   node.addEventListener('keydown', e => {
@@ -396,8 +394,8 @@ export function dragScroll (node) {
     }
     dragging = false
   }, opts)
-  node.addEventListener('mouseleave', () => dragging = false, opts)
-  node.addEventListener('pointerdown', e => activePointer = e.pointerId, opts)
+  node.addEventListener('mouseleave', () => { dragging = false }, opts)
+  node.addEventListener('pointerdown', e => { activePointer = e.pointerId }, opts)
   node.addEventListener('mouseup', () => {
     if (dragging && activePointer) {
       node.style.removeProperty('cursor')
@@ -409,7 +407,7 @@ export function dragScroll (node) {
     if (dragging && dragged) {
       suppressClick = true
       e.stopPropagation()
-      setTimeout(() => suppressClick = false).unref?.()
+      setTimeout(() => { suppressClick = false }).unref?.()
     }
     if (dragging && activePointer) {
       node.style.removeProperty('cursor')
@@ -554,9 +552,16 @@ function getElementsInDesiredDirection (keyboardFocusable, currentElement, direc
  */
 function navigateDPad (direction = 'up') {
   // The top modal layer (details, soft modals, Year in Review: modules/modalstack.js), else the page.
-  const scope = topLayer() ?? document.body
-  const keyboardFocusable = getFocusableElementPositions(scope)
+  const layer = topLayer()
+  const scope = layer ?? document.body
   const active = document.activeElement
+  // Focus is outside the layer (it did not open with the D-pad, or its focused control went away, like "Add Profile"):
+  // the first arrow goes to the layer's first control, wherever that is.
+  if (layer && (!active || active === document.body || !layer.contains(active)) && focusInside(layer)) {
+    dpadFocusedElement = document.activeElement
+    return
+  }
+  const keyboardFocusable = getFocusableElementPositions(scope)
   const currentElement = !active || active === document.body || !scope.contains(active) ? keyboardFocusable[0] : getElementPosition(active)
   if (!currentElement) return
 

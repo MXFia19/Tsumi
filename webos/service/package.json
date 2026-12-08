@@ -1,0 +1,7 @@
+{
+  "name": "set by webpack.config.cjs",
+  "version": "0.0.0",
+  "description": "Tsumi network service for webOS TV",
+  "main": "service.js",
+  "private": true
+}

@@ -1,0 +1,17 @@
+{
+  "id": "com.mxfia19.tsumi",
+  "version": "0.0.0",
+  "vendor": "MXFia19",
+  "type": "web",
+  "main": "index.html",
+  "title": "Tsumi",
+  "appDescription": "Anime and shows, made for the remote",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#17191C",
+  "bgColor": "#17191C",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "enablePigScreenSaver": false,
+  "requiredACG": []
+}

@@ -19,7 +19,9 @@ export default [
       'capacitor/android/**',
       'capacitor/ios/**',
       // Scripts evaluated in the extension sandbox (generated third-party code, and globals shared through a script)
-      'common/modules/providers/runtime/*.js'
+      'common/modules/providers/runtime/*.js',
+      // Third-party code kept as published (the QR codes of the TV sign-in)
+      'webos/src/main/vendor/**'
     ]
   },
   ...compat.extends('standard'),

@@ -1,0 +1,14 @@
+{
+  "id": "set by webpack.config.cjs: <app id>.service",
+  "description": "Tsumi network service: requests of the extensions with any header, and the stream proxy",
+  "services": [
+    {
+      "name": "set by webpack.config.cjs",
+      "description": "HTTP server on 127.0.0.1 for the app (service.js)",
+      "commands": [
+        { "name": "start", "description": "Address of the HTTP server (subscription: keeps the service running)", "public": true },
+        { "name": "health", "description": "Whether the HTTP server listens", "public": true }
+      ]
+    }
+  ]
+}

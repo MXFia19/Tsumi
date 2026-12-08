@@ -8,5 +8,7 @@ export const SUPPORTS = {
   discord: false,
   keybinds: false,
   isAndroid: true, // true on every mobile build (Android and iOS): it selects the mobile layout
-  externalPlayer: false
+  externalPlayer: false,
+  downloads: false,
+  cast: false
 }

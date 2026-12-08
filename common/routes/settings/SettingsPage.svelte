@@ -19,6 +19,7 @@
     linux: 'Linux',
     openbsd: 'Linux',
     sunos: 'SunOS',
+    webos: 'webOS',
     win32: 'Windows'
   }
   export let version = VERSION.app || '' // app.getVersion() of the main process (preload.js)
