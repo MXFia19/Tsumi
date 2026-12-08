@@ -22,6 +22,14 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.4.6",
+          "date": "2026-12-08T17:07:04Z",
+          "localizedDescription": "Full Changelog: https://github.com/MXFia19/Tsumi/compare/v1.4.5...v1.4.6",
+          "downloadURL": "https://github.com/MXFia19/Tsumi/releases/download/v1.4.6/Tsumi.ipa",
+          "size": 14276951,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.5",
           "date": "2026-12-05T17:07:48Z",
           "localizedDescription": "Full Changelog: https://github.com/MXFia19/Tsumi/compare/v1.4.4...v1.4.5",
@@ -76,11 +84,11 @@
           "NSLocalNetworkUsageDescription": "Watch Together connects directly to the other people in your lobby, including devices on the same network."
         }
       },
-      "version": "1.4.5",
-      "versionDate": "2026-12-05T17:07:48Z",
-      "versionDescription": "Full Changelog: https://github.com/MXFia19/Tsumi/compare/v1.4.4...v1.4.5",
-      "downloadURL": "https://github.com/MXFia19/Tsumi/releases/download/v1.4.5/Tsumi.ipa",
-      "size": 14266366
+      "version": "1.4.6",
+      "versionDate": "2026-12-08T17:07:04Z",
+      "versionDescription": "Full Changelog: https://github.com/MXFia19/Tsumi/compare/v1.4.5...v1.4.6",
+      "downloadURL": "https://github.com/MXFia19/Tsumi/releases/download/v1.4.6/Tsumi.ipa",
+      "size": 14276951
     }
   ],
   "news": []
