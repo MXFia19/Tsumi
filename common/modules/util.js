@@ -630,6 +630,8 @@ export const defaults = {
   w2gWatchOnMyOwn: false,
   // Watch Together voice: lower the video while someone speaks, push-to-talk and its key (event.code).
   w2gVoiceDucking: true,
+  // Watch Together v2.7: send our video (desktop app) to the members watching from the website who ask for it.
+  w2gRelay: true,
   w2gPushToTalk: false,
   w2gPushToTalkKey: 'KeyT',
   // Watch Together: optional TURN server (turn: / turns: URL, username, credential) for links that can't connect directly.

@@ -689,6 +689,9 @@ function w2g (s) {
     toggle(s, 'w2gAutoSync', 'Auto-sync', 'In a lobby, jumps to the host’s position when your video drifts more than 2 seconds away while you both play the same episode. At most once every 10 seconds, and nobody else is told.'),
     group('Voice chat'),
     toggle(s, 'w2gVoiceDucking', 'Lower the video while someone speaks', 'Plays the video at 30% of its volume while another member talks.'),
+    // SocialTab.svelte w2gRelay (PROTOCOL.md v2.8 stream links; the v2.7 video relay is desktop only).
+    group('Website'),
+    toggle(s, 'w2gRelay', 'Share my episode with the website', 'Members who joined your lobby from the website, without the app, get the link of the episode you play, and their browser plays it when it can. Links opened with something of yours (torrents, downloads, an addon or debrid key, a cookie) are never given.'),
     group('Your name'),
     {
       id: 'w2gDisplayName',

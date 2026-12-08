@@ -30,8 +30,11 @@
 
   import { w2gEmitter, state } from '@/routes/w2g/WatchTogetherPage.svelte'
   import PlayerW2G from '@/routes/w2g/components/PlayerW2G.svelte'
-  import { LocalActionTracker, formatSource } from '@/routes/w2g/components/sync.js'
+  import { LocalActionTracker, formatSource, RELAY_MAX_WIDTH } from '@/routes/w2g/components/sync.js'
   import { voiceDuck } from '@/routes/w2g/components/voice.js'
+  import { relaySource, linkSource } from '@/routes/w2g/components/relay.js'
+  import { hostsOf } from '@/routes/w2g/components/links.js'
+  import { extensionManager } from '@/modules/extension.js'
   import ManagerModal from '@/modals/manager/ManagerModal.svelte'
   import Keybinds, { loadWithDefaults, condition } from 'svelte-keybinds'
   import { SUPPORTS } from '@/modules/support.js'
@@ -1900,6 +1903,166 @@
     container.append(canvas)
     return { stream: canvas.captureStream(), destroy }
   }
+
+  // ---- Watch Together v2.7 (routes/w2g/components/relay.js): the members of the lobby who watch from the website
+  // get our picture and sound. Desktop app only (SUPPORTS.relaySend); the capture runs while one of them watches.
+  const RELAY_PAUSED_FRAME_MS = 500
+  const RELAY_FALLBACK_FRAME_MS = 90
+
+  /** What the website shows of our player: position, length, state, and the lobby key of the episode. */
+  function relayInfo () {
+    return {
+      time: video?.currentTime || 0,
+      duration: Number.isFinite(video?.duration) ? video.duration : 0,
+      paused: video ? video.paused : true,
+      rate: video?.playbackRate || 1,
+      mediaKey: w2gStatus === 'idle' ? '' : w2gMediaKey,
+      state: w2gStatus
+    }
+  }
+
+  /**
+   * JASSUB's canvas covers the box of the video element, black bars included; the picture is drawn without them, so the
+   * subtitles are mapped from the element's box onto it (object-fit contain, cover or fill).
+   */
+  function drawRelaySubtitles (context, subtitles, width, height) {
+    const box = video.getBoundingClientRect()
+    const area = subtitles.getBoundingClientRect()
+    if (!box.width || !box.height || !area.width || !area.height) {
+      context.drawImage(subtitles, 0, 0, width, height)
+      return
+    }
+    const ratio = video.videoWidth / video.videoHeight
+    const fit = getComputedStyle(video).objectFit
+    let shownWidth = box.width
+    let shownHeight = box.height
+    if (fit !== 'fill') {
+      const wide = box.width / box.height > ratio
+      if ((fit === 'cover') === wide) shownHeight = box.width / ratio
+      else shownWidth = box.height * ratio
+    }
+    const left = box.left + (box.width - shownWidth) / 2
+    const top = box.top + (box.height - shownHeight) / 2
+    const scale = width / shownWidth
+    context.drawImage(subtitles, (area.left - left) * scale, (area.top - top) * scale, area.width * scale, area.height * scale)
+  }
+
+  /**
+   * @param {(track: MediaStreamTrack) => void} onTrack the sound of the next file, which replaces the previous one
+   * @returns {import('@/routes/w2g/components/relay.js').RelayCapture}
+   */
+  function relayCapture (onTrack) {
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { alpha: false })
+    canvas.width = 1280
+    canvas.height = 720
+    let stopped = false
+    let frameLoop = null
+    let frameVideo = null
+    let lastDraw = 0
+    const draw = () => {
+      if (stopped || !video?.videoWidth || !video.videoHeight) return
+      const scale = Math.min(1, RELAY_MAX_WIDTH / video.videoWidth)
+      const width = Math.round(video.videoWidth * scale / 2) * 2
+      const height = Math.round(video.videoHeight * scale / 2) * 2
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
+      }
+      context.drawImage(deband ? deband.canvas : video, 0, 0, width, height)
+      const subtitles = subs?.renderer?._canvas
+      if (subtitles?.width && subtitles.height) drawRelaySubtitles(context, subtitles, width, height)
+      lastDraw = performance.now()
+    }
+    // Every frame of the video; a new file is a new element run, so the loop follows `video`.
+    const onFrame = () => {
+      if (stopped) return
+      draw()
+      frameVideo = video
+      frameLoop = video?.requestVideoFrameCallback(onFrame)
+    }
+    onFrame()
+    const stream = canvas.captureStream()
+    // The sound: a capture of the element, taken before its volume (ours, or lowered by voice chat, is not the
+    // viewers'). Each new file gives the capture a new track, which replaces the previous one.
+    let captured = null
+    let soundVideo = null
+    const useSound = track => {
+      for (const old of stream.getAudioTracks()) stream.removeTrack(old)
+      stream.addTrack(track)
+      onTrack(track)
+    }
+    const onAddTrack = ({ track }) => {
+      if (track.kind === 'audio') useSound(track)
+      else track.stop()
+    }
+    const captureSound = () => {
+      captured?.removeEventListener('addtrack', onAddTrack)
+      soundVideo = video
+      try {
+        captured = video?.captureStream() ?? null
+      } catch (error) {
+        debug('relay sound capture', error)
+        captured = null
+      }
+      for (const track of captured?.getVideoTracks() ?? []) track.stop()
+      const sound = captured?.getAudioTracks()[0]
+      if (sound) useSound(sound)
+      captured?.addEventListener('addtrack', onAddTrack)
+    }
+    captureSound()
+
+    // A paused picture is sent again now and then (a viewer who arrives gets one), and frames keep coming if the
+    // window is hidden and the frame callbacks stop.
+    const timer = setInterval(() => {
+      if (stopped) return
+      if (frameVideo !== video) {
+        frameVideo?.cancelVideoFrameCallback?.(frameLoop)
+        onFrame()
+      }
+      if (soundVideo !== video) captureSound()
+      if (performance.now() - lastDraw > (video?.paused ? RELAY_PAUSED_FRAME_MS : RELAY_FALLBACK_FRAME_MS)) draw()
+    }, RELAY_FALLBACK_FRAME_MS)
+
+    return {
+      stream,
+      destroy: () => {
+        stopped = true
+        clearInterval(timer)
+        frameVideo?.cancelVideoFrameCallback?.(frameLoop)
+        captured?.removeEventListener('addtrack', onAddTrack)
+        for (const track of stream.getTracks()) track.stop()
+        for (const track of captured?.getTracks() ?? []) track.stop()
+      }
+    }
+  }
+
+  if (SUPPORTS.relaySend) {
+    relaySource.value = { capture: relayCapture, info: relayInfo }
+    onDestroy(() => { relaySource.value = null })
+  }
+
+  /**
+   * Watch Together v2.8: the stream of the episode, for the website members who ask for its link. links.js
+   * (shareableLink) keeps what anyone can open: not a torrent (local server), not a link of a Stremio addon (its
+   * address carries the addon's configuration), not one opened with a cookie or a key.
+   * @returns {import('@/routes/w2g/components/links.js').LinkStream | null}
+   */
+  function w2gLinkStream () {
+    if (!current || externalPlayback) return null
+    const { url, headers } = activeStream()
+    const entries = Array.isArray(current.subtitle) ? current.subtitle : current.subtitle ? [current.subtitle] : []
+    const subtitles = entries.map(entry => ({
+      url: subtitleUrlOf(entry),
+      label: entry && typeof entry === 'object' ? String(entry.label || entry.lang || entry.language || '') : ''
+    })).filter(entry => entry.url)
+    const addons = [...extensionManager.extensions.values()].filter(extension => extension?.type === 'stremio').map(extension => extension.stremio?.base)
+    return { url, headers, type: video?._hlsInstance ? 'hls' : null, subtitles, privateHosts: hostsOf(addons) }
+  }
+  linkSource.value = w2gLinkStream
+  onDestroy(() => {
+    if (linkSource.value === w2gLinkStream) linkSource.value = null
+  })
 
   // function initCast (event) {
   //   // these quality settings are likely to make cast overheat, oh noes!

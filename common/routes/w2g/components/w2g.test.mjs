@@ -58,6 +58,7 @@ const VOICE = `
 import { EventEmitter } from 'node:events'
 import { writable } from 'simple-store-svelte'
 export const voiceDuck = writable(1)
+export async function gathered () {}
 export class VoiceEngine extends EventEmitter {
   joined = false
   starting = false

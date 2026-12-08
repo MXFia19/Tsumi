@@ -51,6 +51,12 @@
     <label for='player-w2g-ducking'>{settings.w2gVoiceDucking ? 'On' : 'Off'}</label>
   </div>
 </SettingCard>
+<SettingCard title='Share My Episode With the Website' description={`Members who joined your Watch Together lobby from the website, without the app, get the link of the episode you play, and their browser plays it when it can. Links opened with something of yours (torrents, downloads, an addon or debrid key, a cookie) are never given.${SUPPORTS.relaySend ? ' Otherwise they watch through your video: your picture (subtitles included) and sound go straight to them, up to 4 people. Each one uses part of your upload, about 2 to 4 Mb/s.' : ''}`}>
+  <div class='custom-switch'>
+    <input type='checkbox' id='player-w2g-relay' bind:checked={settings.w2gRelay} />
+    <label for='player-w2g-relay'>{settings.w2gRelay ? 'On' : 'Off'}</label>
+  </div>
+</SettingCard>
 <SettingCard title='Push-to-Talk' description='In Watch Together voice chat, your microphone only sends sound while you hold the push-to-talk key.'>
   <div class='custom-switch'>
     <input type='checkbox' id='player-w2g-ptt' bind:checked={settings.w2gPushToTalk} />

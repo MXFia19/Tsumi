@@ -15,9 +15,13 @@ import {
   QUEUE_ADVANCE_S, QUEUE_COUNTDOWN_S,
   ChunkAssembler, validateEvent, rateClass, rateStep, RATE_LIMITS, memberKey, shadowKey, pairIds, resolveHostKey, nextRtt,
   iceServers, indexKind, sameEpisode, mediaKey, sameMediaKey, isInitialState, cleanUrl,
-  MAX_EVENT_CHARS, MAX_INDEX, MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH, TENTATIVE_HOST_MS
+  MAX_EVENT_CHARS, MAX_INDEX, MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH, TENTATIVE_HOST_MS,
+  RELAY_FEATURE, WEB_CLIENT, RELAY_RETRY_MS, RELAY_MAX_RETRIES, NO_SIGNAL_MS, pickRelaySender,
+  LINKS_FEATURE, LINK_ASK_TIMEOUT_MS
 } from '@/routes/w2g/components/sync.js'
 import { VoiceEngine, voiceDuck } from '@/routes/w2g/components/voice.js'
+import { RelaySender, RelayWatcher, linkSource } from '@/routes/w2g/components/relay.js'
+import { shareableLink, isPublicLink } from '@/routes/w2g/components/links.js'
 import Helper from '@/modules/helper.js'
 import { settings } from '@/modules/settings.js'
 import { SUPPORTS } from '@/modules/support.js'
@@ -42,7 +46,26 @@ const debug = Debug('ui:w2g')
  *   userId: the member key, what kick / transferHost / invite / setMemberVoice take; wireId: its `init.id`
  * @typedef {{ joined: boolean, starting: boolean, hasMic: boolean, muted: boolean, pushToTalk: boolean, held: boolean, transmitting: boolean, speaking: boolean, error: string | null }} VoiceView
  * @typedef {{ peer: import('p2pt').Peer<any>, key: string, userId: string, client?: string }} Sender transport peer of an event
+ * @typedef {{ sender: string | null, senderName: string | null, state: 'idle' | 'asking' | 'connecting' | 'connected', stream: MediaStream | null,
+ *   info: import('./relay.js').RelayInfo | null, infoAt: number, reason: 'none' | 'idle' | 'full' | 'off' | 'left' | 'failed' | null }} RelayView
+ *   v2.7 website: the video watched through a member of the desktop app; reason: why there is none (none: no member
+ *   of the desktop app, idle: none is watching the lobby episode, full / off: refused, left, failed)
+ * @typedef {{ sender: string | null, senderName: string | null, state: 'idle' | 'asking' | 'ready', mediaKey: string,
+ *   url: string, type: 'hls' | 'file' | null, needs: string[], subtitles: { url: string, label: string }[], at: number }} LinkView
+ *   v2.8 website: the link of the episode an app member gave us, which the website plays itself (asking: we asked
+ *   for it; ready: play `url`)
  */
+
+/** v2.7: a member's status is fresh enough to take its video for this long. */
+const RELAY_FRESH_MS = NO_SIGNAL_MS
+/** v2.7: a sender that refused (full) or kept failing is skipped this long. */
+const RELAY_SKIP_MS = 30_000
+/** v2.7: a sender that has sharing turned off, asked again after this long (the setting may come back on). */
+const RELAY_OFF_SKIP_MS = 60_000
+/** v2.8: a link refused (private) or that the browser could not play is not asked again for that episode this long. */
+const LINK_TRIED_MS = 30 * 60_000
+/** v2.8 website: no link. */
+const LINK_IDLE = Object.freeze({ sender: null, senderName: null, state: 'idle', mediaKey: '', url: '', type: null, needs: [], subtitles: [], at: 0 })
 
 /** v2.4 `voice` payload while not in voice. */
 const VOICE_OFF = { joined: false, muted: true, speaking: false }
@@ -148,9 +171,33 @@ export class W2GClient extends EventEmitter {
   /** @type {import('simple-store-svelte').Writable<{ item: import('./sync.js').QueueItem, endsAt: number } | null>} host: auto-advance countdown */
   advance = writable(null)
 
+  /** @type {import('simple-store-svelte').Writable<RelayView>} v2.7 website: the video we watch */
+  relay = writable({ sender: null, senderName: null, state: 'idle', stream: null, info: null, infoAt: 0, reason: null })
+  /** @type {import('simple-store-svelte').Writable<string[]>} v2.7 desktop app: member keys watching through our video */
+  relayViewers = writable([])
+  /** @type {import('simple-store-svelte').Writable<LinkView>} v2.8 website: the link we play */
+  link = writable({ ...LINK_IDLE })
+
   /** @type {VoiceEngine} */
   #voice
   #lastVoicePayload = VOICE_OFF
+  /** @type {RelaySender | null} v2.7: sends our video (desktop app) */
+  #relaySender = null
+  /** @type {RelayWatcher | null} v2.7: watches a sender's video (website) */
+  #relayWatcher = null
+  /** @type {Map<string, number>} v2.7: senders skipped until then (refused, kept failing) */
+  #relaySkip = new Map()
+  #relayFails = 0
+  #relayRetryTimer = null
+  /** @type {Set<string>} v2.7: viewers already announced in the chat, and members the website handed the host role to */
+  #relayAnnounced = new Set()
+  #relayHanded = new Set()
+  /** @type {{ key: string, id: string, mediaKey: string, at: number } | null} v2.8 website: the `linkAsk` waiting for its answer */
+  #linkAsk = null
+  /** @type {Map<string, { mediaKey: string | null, until: number }>} v2.8 website: members whose link is not asked again for that episode (null: any) */
+  #linkTried = new Map()
+  /** @type {Set<string>} v2.8 app: website members already announced as playing our link */
+  #linkAnnounced = new Set()
   /** A `queue` was received (or we created the lobby): changes are announced from then on. */
   #queueKnown = false
   /** @type {Set<string>} our own suggestions we removed (not "declined") */
@@ -277,7 +324,12 @@ export class W2GClient extends EventEmitter {
    * @param {string} [code] lobby code, omit to create a new lobby
    * @param {{ displayName?: string }} [options] displayName: name shown for an anonymous user
    */
-  constructor (code, { displayName } = {}) {
+  /**
+   * @param {string | undefined} code the lobby to join, none to create one
+   * @param {{ displayName?: string, relayWatch?: boolean }} [options] relayWatch: v2.7, the website, which watches
+   *   the video of a member of the desktop app
+   */
+  constructor (code, { displayName, relayWatch = false } = {}) {
     super()
     const viewer = Helper.getUser()
     this.self = viewer ? { ...viewer } : { id: anonymousId }
@@ -301,11 +353,27 @@ export class W2GClient extends EventEmitter {
       this.voiceLinks.value = this.#voice.linkStates()
       this.#updateDuck()
     })
+    // v2.7 video relay: the desktop app sends its video to the website's members who ask for it; the website watches.
+    if (SUPPORTS.relaySend) {
+      this.#relaySender = new RelaySender({ iceServers: () => this.#iceServers() })
+      this.#relaySender.on('signal', ({ key, type, payload }) => this.#sendToMember(key, new Event(type, payload)))
+      this.#relaySender.on('viewers', keys => this.#onRelayViewers(keys))
+    }
+    if (relayWatch) {
+      this.#relayWatcher = new RelayWatcher({ iceServers: () => this.#iceServers() })
+      this.#relayWatcher.on('signal', ({ key, type, payload }) => this.#sendToMember(key, new Event(type, payload)))
+      this.#relayWatcher.on('state', view => this.#onRelayState(view))
+      this.#relayWatcher.on('info', info => this.#mirrorRelay(info))
+      this.#relayWatcher.on('ended', ended => this.#onRelayEnded(ended))
+    }
     // Push-to-talk and ducking settings apply at once.
     this.#unsubscribeSettings = settings.subscribe(() => {
       if (this.#destroyed) return
       this.#voice.refresh()
       this.#updateDuck()
+      // v2.7: "Share My Episode With the Website" turned off: the website members watching are told at once (a link
+      // given before stays theirs: v2.8 links are not taken back).
+      if (settings.value.w2gRelay === false && this.#relaySender?.viewers.length) this.#relaySender.stopAll('off')
     })
 
     debug(`W2GClient: ${this.code}, ${this.isHost}`)
@@ -406,9 +474,9 @@ export class W2GClient extends EventEmitter {
   /**
    * Our player state, sent as `status` right away when it changed (or when `force`), and every 3 s.
    * @param {{ state: string, time: number, mediaKey?: string, rate?: number, source?: string,
-   *   nowPlaying?: { mediaId?: unknown, title?: string, episode?: unknown, format?: string, episodes?: number } | null }} status
+   *   nowPlaying?: { mediaId?: unknown, title?: string, episode?: unknown, format?: string, episodes?: number, label?: string } | null }} status
    *   source: "Extension · Server" the stream comes from, empty when unknown;
-   *   nowPlaying: what the player has open, the episode label is built here
+   *   nowPlaying: what the player has open, the episode label is built here (v2.7: or given as `label`)
    * @param {{ force?: boolean }} [options] force: send even without a state change (seek done)
    */
   setLocalStatus ({ state, time, mediaKey, rate, source, nowPlaying }, { force = false } = {}) {
@@ -425,8 +493,10 @@ export class W2GClient extends EventEmitter {
         ? normalizeNowPlaying({
           mediaId: nowPlaying.mediaId ?? launched?.media?.id ?? null,
           title: nowPlaying.title,
-          // The shared episode knows the season ("S2 E5").
-          episode: episodeLabelFor({ episode: launched?.episode ?? nowPlaying.episode, format: nowPlaying.format, episodes: nowPlaying.episodes })
+          // The shared episode knows the season ("S2 E5"). v2.7: the website repeats its sender's label.
+          episode: typeof nowPlaying.label === 'string'
+            ? nowPlaying.label
+            : episodeLabelFor({ episode: launched?.episode ?? nowPlaying.episode, format: nowPlaying.format, episodes: nowPlaying.episodes })
         })
         : null,
       at: Date.now()
@@ -899,9 +969,19 @@ export class W2GClient extends EventEmitter {
 
   // ---------------------------------------------------------------- v2.4 shared queue
 
-  /** The queue exists: we are the host, or the host's app supports it. */
+  /** The queue exists: we are the host and have one (not the website), or the host's app supports it. */
   get queueAvailable () {
-    return this.isHost || (this.hostKey != null && this.#hasFeature(this.hostKey, 'queue'))
+    if (this.isHost) return this.#features().includes('queue')
+    return this.hostKey != null && this.#hasFeature(this.hostKey, 'queue')
+  }
+
+  /**
+   * `init.features`. v2.7: the website has no queue (it can't play an episode: with it as host, nobody sees a queue);
+   * the desktop app can send its video. v2.8: the apps give the link of their episode.
+   */
+  #features () {
+    const features = SUPPORTS.w2gClient === WEB_CLIENT ? FEATURES.filter(feature => feature !== 'queue') : [...FEATURES, LINKS_FEATURE]
+    return this.#relaySender ? [...features, RELAY_FEATURE] : features
   }
 
   /**
@@ -1041,6 +1121,10 @@ export class W2GClient extends EventEmitter {
     this.#unsubscribeSettings?.()
     this.#voice.destroy()
     voiceDuck.value = 1
+    // v2.7: before the transport goes, so the other side hears that the video stops.
+    clearTimeout(this.#relayRetryTimer)
+    this.#relaySender?.destroy()
+    this.#relayWatcher?.destroy()
     clearTimeout(this.#countdownTimer)
     for (const timer of this.#requestTimers.values()) clearTimeout(timer)
     this.#requestTimers.clear()
@@ -1099,9 +1183,10 @@ export class W2GClient extends EventEmitter {
     if (typeof self.picture === 'string' && self.picture) payload.picture = self.picture
     return {
       ...payload,
-      client: SUPPORTS.isAndroid ? 'tsumi-android' : 'tsumi-desktop',
+      // v2.7: the website says so (SUPPORTS.w2gClient), and the desktop app announces that it can send its video.
+      client: SUPPORTS.w2gClient || (SUPPORTS.isAndroid ? 'tsumi-android' : 'tsumi-desktop'),
       protocol: PROTOCOL_VERSION,
-      features: [...FEATURES],
+      features: this.#features(),
       sessionId: this.sessionId
     }
   }
@@ -1207,6 +1292,12 @@ export class W2GClient extends EventEmitter {
     this.#lastSeen.delete(key)
     this.#presence.delete(key)
     this.#forgetVoice(key)
+    // v2.7: its video link, either way.
+    this.#relaySender?.close(key)
+    this.#relayWatcher?.forget(key)
+    // v2.8: the link it gave.
+    if (this.#linkAsk?.key === key) this.#linkAsk = null
+    if (this.link.value.sender === key) this.#clearLink()
     // v2.5: its invite prompt and its requests can't be answered anymore.
     this.#removeInvite(key)
     const requests = this.requests.value.filter(request => request.userId === key)
@@ -1352,6 +1443,23 @@ export class W2GClient extends EventEmitter {
         break
       case EventTypes.QueueRemoveEvent:
         if (this.isHost) this.#hostQueueChange({ type: 'remove', id: payload.id, by: sender.userId, byHost: false })
+        break
+      case EventTypes.RelayAskEvent:
+        this.#onRelayAsk(sender.key, payload)
+        break
+      case EventTypes.RelaySignalEvent:
+        if (payload.sdp.type === 'answer') this.#relaySender?.signal(sender.key, payload)
+        else this.#relayWatcher?.signal(sender.key, payload)
+        break
+      case EventTypes.RelayStopEvent:
+        this.#relaySender?.stopped(sender.key, payload.id)
+        this.#relayWatcher?.stopped(sender.key, payload)
+        break
+      case EventTypes.LinkAskEvent:
+        this.#onLinkAsk(sender.key, payload)
+        break
+      case EventTypes.LinkInfoEvent:
+        this.#onLinkInfo(sender.key, payload)
         break
       default:
         debug('Ignoring unknown message type', data)
@@ -1954,6 +2062,7 @@ export class W2GClient extends EventEmitter {
       if (result.presence) this.#presence.set(key, result.presence)
       this.#announce(key, result.announcements)
     }
+    this.#tickRelay(now)
   }
 
   #onInvite (key, payload) {
@@ -2052,6 +2161,274 @@ export class W2GClient extends EventEmitter {
     }
     this.#syncVoiceLinks()
     this.#updateDuck()
+  }
+
+  // ---------------------------------------------------------------- v2.7 video relay
+
+  /**
+   * Website: play, pause or seek with its controls. It goes to the lobby as our own action, which the sender applies
+   * like any member's (in `host` mode, it is blocked as usual: 'blocked', then `request`).
+   * @param {'play' | 'pause' | 'seek'} action
+   * @param {number} [time] where to seek
+   * @returns {boolean} true when it was broadcast
+   */
+  relayControl (action, time) {
+    const info = this.relay.value.info
+    if (!info || !['play', 'pause', 'seek'].includes(action)) return false
+    const now = this.relayPosition()
+    const target = action === 'seek' && isFiniteNumber(time) ? Math.max(0, time) : now
+    const paused = action === 'pause' ? true : action === 'play' ? false : info.paused
+    return this.playerStateChanged({ time: target, paused, action, delta: action === 'seek' ? target - now : null, rate: info.rate })
+  }
+
+  /** Website: the position of the sender's player now, from its last info. */
+  relayPosition (now = Date.now()) {
+    const { info, infoAt } = this.relay.value
+    if (!info) return 0
+    return info.state === 'playing' ? info.time + Math.max(0, now - infoAt) / 1000 * info.rate : info.time
+  }
+
+  /** Desktop app: a member of the website asks for our video. */
+  #onRelayAsk (key, { id }) {
+    const member = this.#memberOf(key)
+    if (!member?.peer || member.shadow) return
+    if (!this.#relaySender) {
+      this.#sendToMember(key, new Event(EventTypes.RelayStopEvent, { id, reason: 'off' }))
+      return
+    }
+    this.#relaySender.accept(key, id, { enabled: settings.value.w2gRelay !== false })
+  }
+
+  /** Desktop app: who watches through our video, announced once per member. */
+  #onRelayViewers (keys) {
+    this.relayViewers.value = keys
+    for (const key of keys) {
+      if (this.#relayAnnounced.has(key)) continue
+      this.#relayAnnounced.add(key)
+      this.#system(`${this.nameOf(key)} is watching through your video`)
+    }
+  }
+
+  /** @param {import('./relay.js').RelayLinkView} view */
+  #onRelayState (view) {
+    if (view.state === 'connected') this.#relayFails = 0
+    this.relay.update(current => ({
+      ...current,
+      sender: view.key,
+      senderName: view.key ? this.nameOf(view.key) : null,
+      state: view.state,
+      stream: view.stream,
+      info: view.key ? (view.info ?? current.info) : null,
+      infoAt: view.key ? (view.infoAt || current.infoAt) : 0,
+      reason: view.key ? null : current.reason
+    }))
+    // v2.8: closed for a link, our status is the link's player.
+    if (!view.key && this.link.value.state !== 'ready') this.setLocalStatus({ state: 'idle', time: 0 })
+  }
+
+  /** Website: our status repeats the sender's player, so the others see us on its episode, in sync with it. */
+  #mirrorRelay (info) {
+    const key = this.relay.value.sender
+    if (!key) return
+    const status = this.signals.value[key]?.status
+    const nowPlaying = status?.nowPlaying ? { mediaId: status.nowPlaying.mediaId, title: status.nowPlaying.title, label: status.nowPlaying.episode } : null
+    this.relay.update(view => ({ ...view, info, infoAt: Date.now() }))
+    this.setLocalStatus({ state: info.state, time: info.time, mediaKey: info.mediaKey, rate: info.rate, source: `Relay · ${this.nameOf(key)}`, nowPlaying })
+    this.updateLocalTime(info.time)
+  }
+
+  /** Website: the link ended. A sender that refused, or failed too often, is skipped for a while; then try again. */
+  #onRelayEnded ({ key, reason, failed }) {
+    const now = Date.now()
+    if (reason === 'off') this.#relaySkip.set(key, now + RELAY_OFF_SKIP_MS)
+    else if (reason === 'full') this.#relaySkip.set(key, now + RELAY_SKIP_MS)
+    // Its status said it was in the player, its player says not: until its status catches up.
+    else if (reason === 'idle') this.#relaySkip.set(key, now + RELAY_FRESH_MS)
+    else if (failed && ++this.#relayFails >= RELAY_MAX_RETRIES) {
+      this.#relaySkip.set(key, now + RELAY_SKIP_MS)
+      this.#relayFails = 0
+    }
+    this.relay.update(view => ({ ...view, reason: failed ? 'failed' : reason ?? 'left' }))
+    clearTimeout(this.#relayRetryTimer)
+    this.#relayRetryTimer = setTimeout(() => {
+      this.#relayRetryTimer = null
+      this.#tickRelay(Date.now())
+    }, RELAY_RETRY_MS)
+  }
+
+  /**
+   * Website, every second: the video to show. v2.8: the link of an app member's episode first, which the browser
+   * plays itself; else (none given, or the browser can't play it) the video of a member of the desktop app
+   * (sync.js pickRelaySender), asked when it changes.
+   */
+  #tickRelay (now) {
+    const watcher = this.#relayWatcher
+    if (!watcher || this.#destroyed) return
+    const signals = this.signals.value
+    const members = Object.values(this.peers.value).filter(entry => entry.peer).map(entry => ({
+      key: entry.key,
+      features: entry.features,
+      shadow: entry.shadow,
+      fresh: now - (signals[entry.key]?.receivedAt ?? 0) < RELAY_FRESH_MS,
+      status: signals[entry.key]?.status ?? null
+    }))
+    const link = this.#tickLink(now, members)
+    if (link === 'playing') {
+      if (watcher.view.key) watcher.close({ tell: true })
+      return
+    }
+    // Asking: the relay we have stays until the answer, none is started.
+    if (link === 'asking' || this.#relayRetryTimer) return
+    for (const [key, until] of this.#relaySkip) if (until <= now) this.#relaySkip.delete(key)
+    const current = watcher.view.key
+    const pick = pickRelaySender({ members, lobbyKey: this.media?.key, hostKey: this.hostKey, current, skip: new Set(this.#relaySkip.keys()) })
+    if (!pick) {
+      if (current) watcher.close({ tell: true })
+      // A refusal or a failure is the reason while that sender is skipped; else what the members are doing.
+      const skipped = this.#relaySkip.size > 0 && ['full', 'off', 'failed'].includes(this.relay.value.reason ?? '')
+      const reason = members.some(member => member.features?.includes(RELAY_FEATURE) || member.features?.includes(LINKS_FEATURE)) ? 'idle' : 'none'
+      if (!skipped && this.relay.value.reason !== reason) this.relay.update(view => ({ ...view, reason }))
+      return
+    }
+    if (pick !== current) watcher.ask(pick)
+    this.#handHostToApp(pick)
+  }
+
+  /**
+   * Website: it can't choose an episode, so as host it hands the role to the member it watches (once per member: if
+   * that one hands it back, it stays).
+   */
+  #handHostToApp (key) {
+    if (!this.isHost || this.#relayHanded.has(key)) return
+    const target = this.#memberOf(key)
+    if (!target?.peer || target.client === WEB_CLIENT) return
+    this.#relayHanded.add(key)
+    if (this.transferHost(key)) this.#system(`${this.nameOf(key)} is the host now: the website can't choose episodes`)
+  }
+
+  // ---------------------------------------------------------------- v2.8 stream links
+
+  /** App: a member of the website asks for the link of our episode (links.js shareableLink decides what is given). */
+  #onLinkAsk (key, { id }) {
+    const member = this.#memberOf(key)
+    if (!member?.peer || member.shadow) return
+    const reply = payload => this.#sendToMember(key, new Event(EventTypes.LinkInfoEvent, { id, ...payload }))
+    if (SUPPORTS.w2gClient === WEB_CLIENT || settings.value.w2gRelay === false) return reply({ reason: 'off' })
+    const mediaKey = this.local.mediaKey
+    if (this.local.state === 'idle' || !mediaKey) return reply({ reason: 'idle' })
+    let stream = null
+    try {
+      stream = linkSource.value?.() ?? null
+    } catch (error) {
+      debug('link source', error)
+    }
+    const result = shareableLink(stream)
+    if ('reason' in result) return reply({ reason: result.reason })
+    reply({ mediaKey, ...result.link })
+    // Once per member: the link is someone else's to open now.
+    if (this.#linkAnnounced.has(key)) return
+    this.#linkAnnounced.add(key)
+    this.#system(`${this.nameOf(key)} got the link of your episode, to watch it on the website`)
+  }
+
+  /**
+   * Website: the link to play, asked to the app member on the lobby episode (the one we take it from, else the host,
+   * else the smallest key), skipping for that episode the members that gave none and those whose link the browser
+   * could not play.
+   * @returns {'playing' | 'asking' | 'none'} playing: a link plays; asking: waiting for the answer
+   */
+  #tickLink (now, members) {
+    for (const [key, tried] of this.#linkTried) if (tried.until <= now) this.#linkTried.delete(key)
+    const statusKey = key => members.find(member => member.key === key)?.status?.mediaKey ?? ''
+    const skip = new Set([...this.#linkTried].filter(([key, tried]) => tried.mediaKey === null || sameMediaKey(tried.mediaKey, statusKey(key))).map(([key]) => key))
+    const view = this.link.value
+    const pick = pickRelaySender({ members, lobbyKey: this.media?.key, hostKey: this.hostKey, current: view.sender, skip, feature: LINKS_FEATURE })
+    if (!pick) {
+      this.#linkAsk = null
+      if (view.state !== 'idle') this.#clearLink()
+      return 'none'
+    }
+    const mediaKey = statusKey(pick)
+    if (view.state === 'ready' && view.sender === pick && sameMediaKey(view.mediaKey, mediaKey)) {
+      this.#handHostToApp(pick)
+      return 'playing'
+    }
+    const ask = this.#linkAsk
+    if (ask && ask.key === pick && sameMediaKey(ask.mediaKey, mediaKey)) {
+      if (now - ask.at < LINK_ASK_TIMEOUT_MS) return 'asking'
+      // No answer: its video then, if it sends one.
+      this.#linkAsk = null
+      this.#linkTried.set(pick, { mediaKey, until: now + LINK_TRIED_MS })
+      if (view.state !== 'idle') this.#clearLink()
+      return 'none'
+    }
+    // Another episode, or another member: the link we play (of the episode before) goes.
+    const id = generateRandomHexCode(16)
+    this.#linkAsk = { key: pick, id, mediaKey, at: now }
+    this.#sendToMember(pick, new Event(EventTypes.LinkAskEvent, { id }))
+    if (view.state === 'ready') this.#clearLink()
+    this.link.value = { ...LINK_IDLE, sender: pick, senderName: this.nameOf(pick), state: 'asking' }
+    return 'asking'
+  }
+
+  /** Website: the answer to our `linkAsk`. */
+  #onLinkInfo (key, payload) {
+    const ask = this.#linkAsk
+    if (!this.#relayWatcher || !ask || ask.key !== key || ask.id !== payload.id) return
+    this.#linkAsk = null
+    const now = Date.now()
+    if (payload.reason || !isPublicLink(payload.url)) {
+      const reason = payload.reason ?? 'private'
+      // off: for any episode, until the setting may be back on; idle: its status is late; private: that episode.
+      const until = now + (reason === 'off' ? RELAY_OFF_SKIP_MS : reason === 'idle' ? RELAY_FRESH_MS : LINK_TRIED_MS)
+      this.#linkTried.set(key, { mediaKey: reason === 'off' ? null : ask.mediaKey, until })
+      this.#clearLink()
+      this.#tickRelay(now)
+      return
+    }
+    this.link.value = {
+      sender: key,
+      senderName: this.nameOf(key),
+      state: 'ready',
+      mediaKey: payload.mediaKey,
+      url: payload.url,
+      type: payload.type,
+      needs: payload.needs,
+      subtitles: payload.subtitles.filter(subtitle => isPublicLink(subtitle.url)),
+      at: now
+    }
+    this.#tickRelay(now)
+  }
+
+  #clearLink () {
+    const playing = this.link.value.state === 'ready'
+    this.link.value = { ...LINK_IDLE }
+    if (playing && !this.#relayWatcher?.view.key) this.setLocalStatus({ state: 'idle', time: 0 })
+  }
+
+  /**
+   * Website: the browser could not play the link (CORS, a header it can't send, a format it can't read): the video of
+   * a member of the desktop app then, for that episode.
+   */
+  linkFailed () {
+    const view = this.link.value
+    if (view.state !== 'ready' || !view.sender) return
+    const now = Date.now()
+    this.#linkTried.set(view.sender, { mediaKey: view.mediaKey, until: now + LINK_TRIED_MS })
+    this.#clearLink()
+    this.#tickRelay(now)
+  }
+
+  /**
+   * Website: the link's video loaded. Like an app that opened the episode: to the position of the member who gave
+   * the link, then the usual join (host, invite).
+   */
+  linkLoaded () {
+    const view = this.link.value
+    if (view.state !== 'ready') return
+    const target = this.#memberPosition(view.sender, Date.now())
+    if (target) this.#applyLocally({ time: target.time, paused: target.paused, action: 'sync', by: view.sender })
+    this.playerReady()
   }
 
   #onVoiceSignal (key, payload) {

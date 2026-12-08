@@ -16,7 +16,8 @@ import {
   ChunkAssembler, validateEvent, wireId, cleanMedia, cleanTime, memberKey, pairIds, resolveHostKey, nextRtt, rateStep,
   parseLobbyCode, iceServers, indexKind, sameEpisode, remoteName, differentRate,
   MAX_CHUNKS, MAX_EVENT_CHARS, MAX_TIME_S, MAX_RTT_MS, RATE_BURST, CHUNK_TIMEOUT_MS,
-  mediaKey, canonicalMediaKey, sameMediaKey, isInitialState, INITIAL_STATE_MS, rateClass, RATE_LIMITS, shadowKey, RESERVED_IDS
+  mediaKey, canonicalMediaKey, sameMediaKey, isInitialState, INITIAL_STATE_MS, rateClass, RATE_LIMITS, shadowKey, RESERVED_IDS,
+  pickRelaySender, relayBitrate, RELAY_FEATURE, RELAY_MAX_VIEWERS, LINKS_FEATURE, MAX_LINK_LENGTH, MAX_LINK_SUBTITLES
 } from './sync.js'
 
 let passed = 0
@@ -291,6 +292,23 @@ test('LocalActionTracker: a user action that differs from the expected remote st
   tracker.note('seeking')
   tracker.note('seeked', 200)
   assert.equal(tracker.settle({ time: 200, paused: true }, 400)?.action, 'seek')
+})
+
+test('LocalActionTracker: a pause is seen in the order the browser fires its events', () => {
+  const tracker = new LocalActionTracker()
+  tracker.reset({ time: 10, paused: false })
+  tracker.observe({ time: 10.2, paused: false, seeking: false })
+  // pause(): `timeupdate` with the video already paused, then `pause`.
+  tracker.observe({ time: 10.25, paused: true, seeking: false })
+  tracker.note('pause')
+  assert.equal(tracker.settle({ time: 10.25, paused: true }, 1_000)?.action, 'pause')
+  // play(): `play` first, then `timeupdate`.
+  tracker.note('play')
+  tracker.observe({ time: 10.25, paused: false, seeking: false })
+  assert.equal(tracker.settle({ time: 10.3, paused: false }, 2_000)?.action, 'play')
+  tracker.observe({ time: 11, paused: true, seeking: false })
+  tracker.note('pause')
+  assert.equal(tracker.settle({ time: 11, paused: true }, 3_000)?.action, 'pause')
 })
 
 test('LocalActionTracker: an expectation older than 10 s is ignored', () => {
@@ -1180,6 +1198,96 @@ test('v2.6: initial lobby state window and shadow keys', () => {
   assert.equal(isInitialState({ senderJoinedAt: undefined, now: 1_000 }), false)
   assert.equal(shadowKey('abc#s1', 'peer9'), 'abc#s1@peer9')
   assert.notEqual(shadowKey(memberKey('abc', 's1'), 'p'), memberKey('abc', 's1'))
+})
+
+test('v2.7: relay events are validated, their reasons limited', () => {
+  assert.deepEqual(validateEvent('relayAsk', { id: 'a1b2', extra: 1 }), { id: 'a1b2' })
+  assert.equal(validateEvent('relayAsk', {}), null)
+  assert.equal(validateEvent('relayAsk', 'a1b2'), null)
+  assert.deepEqual(validateEvent('relaySignal', { id: 'a1', sdp: { type: 'offer', sdp: 'v=0' } }), { id: 'a1', sdp: { type: 'offer', sdp: 'v=0' } })
+  assert.equal(validateEvent('relaySignal', { id: 'a1', sdp: { type: 'pranswer', sdp: 'v=0' } }), null)
+  assert.deepEqual(validateEvent('relayStop', { id: 'a1', reason: 'full' }), { id: 'a1', reason: 'full' })
+  assert.deepEqual(validateEvent('relayStop', { id: 'a1', reason: '<b>hi</b>' }), { id: 'a1' })
+  assert.equal(validateEvent('relayStop', { reason: 'off' }), null)
+  assert.equal(rateClass('relayAsk', { id: 'a1' }), 'relay')
+  assert.equal(rateClass('relaySignal', { id: 'a1', sdp: { type: 'offer' } }), 'relay')
+  assert.equal(rateClass('relaySignal', { id: 'a1', sdp: { type: 'answer' } }), null)
+  assert.equal(rateClass('relayStop', { id: 'a1' }), null)
+})
+
+test('v2.7: relay bitrate shrinks with the viewers, never under 1 Mb/s', () => {
+  assert.equal(relayBitrate(1), 4_000_000)
+  assert.equal(relayBitrate(4), 2_000_000)
+  assert.equal(relayBitrate(0), 4_000_000)
+  assert.ok(relayBitrate(RELAY_MAX_VIEWERS) >= 1_000_000)
+  assert.equal(relayBitrate(100), 1_000_000)
+})
+
+test('v2.7: the website watches an app member that plays the lobby episode', () => {
+  const playing = (key, extra = {}) => ({ key, fresh: true, features: ['voice', RELAY_FEATURE], status: { state: 'playing', mediaKey: '21:5' }, ...extra })
+  const pick = (members, options = {}) => pickRelaySender({ members, lobbyKey: '21:5', hostKey: null, ...options })
+  // Smallest key without a host; the host first; the current one kept while it fits.
+  assert.equal(pick([playing('b#1'), playing('a#1')]), 'a#1')
+  assert.equal(pick([playing('b#1'), playing('a#1')], { hostKey: 'b#1' }), 'b#1')
+  assert.equal(pick([playing('b#1'), playing('a#1')], { hostKey: 'a#1', current: 'b#1' }), 'b#1')
+  // Not eligible: no relay feature, stale status, idle / loading, another episode, no media key, a shadow key.
+  assert.equal(pick([playing('a#1', { features: ['voice'] })]), null)
+  assert.equal(pick([playing('a#1', { fresh: false })]), null)
+  assert.equal(pick([playing('a#1', { status: { state: 'idle', mediaKey: '21:5' } })]), null)
+  assert.equal(pick([playing('a#1', { status: { state: 'loading', mediaKey: '21:5' } })]), null)
+  assert.equal(pick([playing('a#1', { status: { state: 'paused', mediaKey: '21:6' } })]), null)
+  assert.equal(pick([playing('a#1', { status: { state: 'paused', mediaKey: '' } })]), null)
+  assert.equal(pick([playing('a#1', { shadow: true })]), null)
+  // Paused and buffering are watching; media keys compare canonically; without lobby media, any episode.
+  assert.equal(pick([playing('a#1', { status: { state: 'buffering', mediaKey: '21::5' } })]), 'a#1')
+  assert.equal(pick([playing('a#1', { status: { state: 'paused', mediaKey: '9:1' } })], { lobbyKey: null }), 'a#1')
+  // Skipped members are passed over, but the current one stays (it already sends).
+  assert.equal(pick([playing('a#1'), playing('b#1')], { skip: new Set(['a#1']) }), 'b#1')
+  assert.equal(pick([playing('a#1')], { skip: new Set(['a#1']) }), null)
+  assert.equal(pick([playing('a#1')], { current: 'a#1', skip: new Set(['a#1']) }), 'a#1')
+  // The current one left the episode: another one.
+  assert.equal(pick([playing('a#1', { status: { state: 'idle' } }), playing('b#1')], { current: 'a#1' }), 'b#1')
+})
+
+test('v2.8: link events are cleaned, linkAsk is rate limited like relayAsk', () => {
+  assert.deepEqual(validateEvent('linkAsk', { id: 'a1b2', url: 'x' }), { id: 'a1b2' })
+  assert.equal(validateEvent('linkAsk', {}), null)
+  assert.equal(rateClass('linkAsk', { id: 'a1' }), 'relay')
+  assert.equal(rateClass('linkInfo', { id: 'a1' }), null)
+  // A refusal: the reason only.
+  assert.deepEqual(validateEvent('linkInfo', { id: 'a1', reason: 'private', url: 'https://cdn.example.com/a.m3u8' }), { id: 'a1', reason: 'private' })
+  assert.equal(validateEvent('linkInfo', { id: 'a1', reason: 'later' }), null)
+  const info = validateEvent('linkInfo', {
+    id: 'a1',
+    mediaKey: '21:5',
+    url: 'https://cdn.example.com/a.m3u8?sig=1',
+    type: 'dash',
+    needs: ['referer', 'cookie', 'origin'],
+    subtitles: [{ url: 'https://subs.example.com/en.vtt', label: '  English  ' }, { url: 'javascript:alert(1)' }, 'x', { url: 'https://subs.example.com/fr.srt', label: 5 }]
+  })
+  assert.deepEqual(info, {
+    id: 'a1',
+    mediaKey: '21:5',
+    url: 'https://cdn.example.com/a.m3u8?sig=1',
+    type: null,
+    needs: ['referer', 'origin'],
+    subtitles: [{ url: 'https://subs.example.com/en.vtt', label: 'English' }, { url: 'https://subs.example.com/fr.srt', label: '' }]
+  })
+  // A link: http(s), not too long, with the media key it is for.
+  assert.equal(validateEvent('linkInfo', { id: 'a1', mediaKey: '21:5', url: 'file:///C:/a.mp4' }), null)
+  assert.equal(validateEvent('linkInfo', { id: 'a1', mediaKey: '21:5', url: 'https://a.b/' + 'x'.repeat(MAX_LINK_LENGTH) }), null)
+  assert.equal(validateEvent('linkInfo', { id: 'a1', url: 'https://cdn.example.com/a.mp4' }), null)
+  const many = validateEvent('linkInfo', { id: 'a1', mediaKey: '1:1', url: 'https://a.example.com/v.mp4', type: 'file', subtitles: Array.from({ length: 20 }, (_, i) => ({ url: `https://a.example.com/${i}.vtt` })) })
+  assert.equal(many.type, 'file')
+  assert.equal(many.subtitles.length, MAX_LINK_SUBTITLES)
+})
+
+test('v2.8: the member asked for a link announces `links`', () => {
+  const member = (key, features) => ({ key, fresh: true, features, status: { state: 'playing', mediaKey: '21:5' } })
+  const members = [member('a#1', ['voice', RELAY_FEATURE]), member('b#1', ['voice', LINKS_FEATURE])]
+  assert.equal(pickRelaySender({ members, lobbyKey: '21:5', hostKey: null }), 'a#1')
+  assert.equal(pickRelaySender({ members, lobbyKey: '21:5', hostKey: null, feature: LINKS_FEATURE }), 'b#1')
+  assert.equal(pickRelaySender({ members, lobbyKey: '21:5', hostKey: null, feature: LINKS_FEATURE, skip: new Set(['b#1']) }), null)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

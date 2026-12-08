@@ -10,5 +10,7 @@ export const SUPPORTS = {
   isAndroid: false,
   externalPlayer: true,
   downloads: true,
-  cast: true
+  cast: true,
+  // Watch Together v2.7: the player sends its video to the members watching from the website (desktop app only).
+  relaySend: true
 }

@@ -35,8 +35,8 @@ async function allowMicrophone (enabled) {
   }
 }
 
-/** Waits until ICE gathering completes, 3 s after the first candidate, or 8 s at most (no trickle). */
-function gathered (pc) {
+/** Waits until ICE gathering completes, 3 s after the first candidate, or 8 s at most (no trickle). Also relay.js. */
+export function gathered (pc) {
   return new Promise(resolve => {
     if (pc.iceGatheringState === 'complete') return resolve()
     let candidateTimer = null

@@ -821,6 +821,82 @@ export const VOICE_MAX_RETRIES = 5
 /** STUN servers of the audio links (same as the data channels, simple-peer's defaults). */
 export const VOICE_ICE_SERVERS = ['stun:stun.l.google.com:19302', 'stun:global.stun.twilio.com:3478']
 
+// ---------------------------------------------------------------- v2.7: video relay to web viewers
+
+/** `init.features` of a member that sends its video to web viewers (the desktop app, with its relay setting on). */
+export const RELAY_FEATURE = 'relay'
+/** `init.client` of the website. */
+export const WEB_CLIENT = 'tsumi-web'
+/** A sender links with at most this many viewers: each one is a video encode and a share of its upload. */
+export const RELAY_MAX_VIEWERS = 4
+/** The captured picture is scaled down to this width at most, its height in proportion. */
+export const RELAY_MAX_WIDTH = 1280
+/** `relayStop.reason`: full (RELAY_MAX_VIEWERS reached), off (relay setting off), idle (no episode loaded), left. */
+export const RELAY_STOP_REASONS = ['full', 'off', 'idle', 'left']
+/** A viewer asks again this long after a link failed or was refused... */
+export const RELAY_RETRY_MS = 3_000
+/** ... at most this many times in a row with one sender, then it tries another one, if there is any. */
+export const RELAY_MAX_RETRIES = 5
+/** The sender sends the playback info on the link's data channel at least this often. */
+export const RELAY_INFO_MS = 1_000
+
+/**
+ * v2.7: video bitrate of one relay link. 4 Mb/s for one viewer; the upload is shared, so each one gets less as they
+ * are more (square root of the count), never under 1 Mb/s. (CoupleVP's tab sharing uses the same rule.)
+ * @param {number} viewers
+ */
+export function relayBitrate (viewers) {
+  return Math.max(1_000_000, Math.round(4_000_000 / Math.sqrt(Math.max(1, viewers))))
+}
+
+/**
+ * v2.7: the member a web viewer takes the video from. Eligible: a member that announces `relay`, not a shadow
+ * channel, with a fresh `status` in the player (playing, paused or buffering) on the lobby media (any media while the
+ * lobby has none). The current sender is kept while it is eligible; else the host, else the smallest member key.
+ * `skip`: senders that refused or kept failing. v2.8: `feature` LINKS_FEATURE picks the member to ask for its link.
+ * @param {{ members: { key: string, features?: string[], shadow?: boolean, fresh: boolean, status?: { state?: string, mediaKey?: string } | null }[],
+ *   lobbyKey?: string | null, hostKey?: string | null, current?: string | null, skip?: Set<string>, feature?: string }} input
+ * @returns {string | null}
+ */
+export function pickRelaySender ({ members, lobbyKey, hostKey, current = null, skip = new Set(), feature = RELAY_FEATURE }) {
+  const eligible = members.filter(member => member.fresh && !member.shadow && member.features?.includes(feature) &&
+    ['playing', 'paused', 'buffering'].includes(member.status?.state ?? '') && !!member.status?.mediaKey &&
+    (!lobbyKey || sameMediaKey(member.status.mediaKey, lobbyKey)))
+  if (current && eligible.some(member => member.key === current)) return current
+  const open = eligible.filter(member => !skip.has(member.key))
+  if (!open.length) return null
+  if (hostKey && open.some(member => member.key === hostKey)) return hostKey
+  return open.map(member => member.key).sort()[0]
+}
+
+// ---------------------------------------------------------------- v2.8: stream links for web viewers
+
+/** `init.features` of a member that answers `linkAsk` with the link of the episode it plays (the apps). */
+export const LINKS_FEATURE = 'links'
+/**
+ * `linkInfo.reason`, the link is not given: off (sharing turned off), idle (no episode in the player), private (a
+ * stream nobody else can open: a torrent, a downloaded file, a link that carries an account's key or a cookie).
+ */
+export const LINK_REFUSE_REASONS = ['off', 'idle', 'private']
+/** `linkInfo.needs`: headers the stream wants that a browser can't set (it sends its own, or none). */
+export const LINK_NEEDS = ['referer', 'origin', 'user-agent']
+/** Longest stream or subtitle link (CDN links carry long signatures). */
+export const MAX_LINK_LENGTH = 4096
+/** Subtitle files of one `linkInfo`. */
+export const MAX_LINK_SUBTITLES = 8
+/** Label of a subtitle file. */
+export const MAX_LINK_LABEL = 60
+/** A viewer that got no `linkInfo` this long after its `linkAsk` takes the relay. */
+export const LINK_ASK_TIMEOUT_MS = 6_000
+/** The website gives up a link whose video has not started this long after it got it. */
+export const LINK_START_TIMEOUT_MS = 15_000
+
+/** http(s) link up to MAX_LINK_LENGTH, null otherwise. */
+function cleanLink (value) {
+  if (typeof value !== 'string' || value.length > MAX_LINK_LENGTH) return null
+  return /^https?:\/\/\S+$/i.test(value) ? value : null
+}
+
 /**
  * `voice` payload, cleaned. `speaking` is false unless joined and not muted.
  * @param {unknown} payload
@@ -1548,6 +1624,44 @@ const EVENT_CLEANERS = {
     if (typeof sdp.sdp !== 'string' || !sdp.sdp || sdp.sdp.length > MAX_SDP_LENGTH) return null
     return { id, sdp: { type: sdp.type, sdp: sdp.sdp } }
   },
+  // v2.7 video relay: `relaySignal` has the shape of `voiceSignal`.
+  relayAsk (payload) {
+    const id = wireId(plainObject(payload)?.id)
+    return id ? { id } : null
+  },
+  relaySignal (payload) {
+    return EVENT_CLEANERS.voiceSignal(payload)
+  },
+  relayStop (payload) {
+    const raw = plainObject(payload)
+    const id = raw && wireId(raw.id)
+    if (!id) return null
+    return RELAY_STOP_REASONS.includes(raw.reason) ? { id, reason: raw.reason } : { id }
+  },
+  // v2.8 stream links.
+  linkAsk (payload) {
+    const id = wireId(plainObject(payload)?.id)
+    return id ? { id } : null
+  },
+  linkInfo (payload) {
+    const raw = plainObject(payload)
+    const id = raw && wireId(raw.id)
+    if (!id) return null
+    if (LINK_REFUSE_REASONS.includes(raw.reason)) return { id, reason: raw.reason }
+    const url = cleanLink(raw.url)
+    const mediaKey = cleanKey(raw.mediaKey)
+    if (!url || !mediaKey) return null
+    const needs = Array.isArray(raw.needs) ? LINK_NEEDS.filter(name => raw.needs.includes(name)) : []
+    /** @type {{ url: string, label: string }[]} */
+    const subtitles = []
+    for (const entry of Array.isArray(raw.subtitles) ? raw.subtitles.slice(0, MAX_LINK_SUBTITLES) : []) {
+      const subtitle = plainObject(entry)
+      const subtitleUrl = subtitle && cleanLink(subtitle.url)
+      if (!subtitleUrl) continue
+      subtitles.push({ url: subtitleUrl, label: typeof subtitle.label === 'string' ? subtitle.label.trim().slice(0, MAX_LINK_LABEL) : '' })
+    }
+    return { id, mediaKey, url, type: raw.type === 'hls' || raw.type === 'file' ? raw.type : null, needs, subtitles }
+  },
   queue (payload) {
     return normalizeQueue(plainObject(payload))
   },
@@ -1589,13 +1703,16 @@ export const RATE_PER_S = 5
  * - init: sent once on connect, then on a display name change;
  * - ping: one every 10 s;
  * - voiceOffer: a `voiceSignal` offer (each one builds a peer connection), retried every 3 s at most 5 times.
- * @type {Record<'user' | 'init' | 'ping' | 'voiceOffer', { burst: number, perSecond: number }>}
+ * - relay (v2.7): `relayAsk` and `relaySignal` offers, each one builds a peer connection (and a video capture); v2.8
+ *   `linkAsk` too.
+ * @type {Record<'user' | 'init' | 'ping' | 'voiceOffer' | 'relay', { burst: number, perSecond: number }>}
  */
 export const RATE_LIMITS = {
   user: { burst: RATE_BURST, perSecond: RATE_PER_S },
   init: { burst: 5, perSecond: 0.2 },
   ping: { burst: 5, perSecond: 1 },
-  voiceOffer: { burst: 6, perSecond: 0.5 }
+  voiceOffer: { burst: 6, perSecond: 0.5 },
+  relay: { burst: 6, perSecond: 0.2 }
 }
 
 /**
@@ -1608,6 +1725,7 @@ export function rateClass (type, payload) {
   if (USER_EVENTS.includes(/** @type {any} */ (type))) return 'user'
   if (type === 'init' || type === 'ping') return type
   if (type === 'voiceSignal' && payload?.sdp?.type === 'offer') return 'voiceOffer'
+  if (type === 'relayAsk' || type === 'linkAsk' || (type === 'relaySignal' && payload?.sdp?.type === 'offer')) return 'relay'
   return null
 }
 
@@ -1783,10 +1901,14 @@ export class LocalActionTracker {
     this.expected = null
   }
 
-  /** On timeupdate: remember the position while nothing is going on. */
+  /**
+   * On timeupdate: remember the position while nothing is going on. The play / pause state comes from the settled
+   * bursts: on pause() the browser fires `timeupdate` first, the video already paused, then `pause`, and taking it
+   * here would make the pause no change at all.
+   */
   observe ({ time, paused, seeking }) {
     if (this.burst || seeking || !isFiniteNumber(time)) return
-    this.stable = { time, paused: !!paused }
+    this.stable = { time, paused: this.stable ? this.stable.paused : !!paused }
   }
 
   /** A remote state is about to be applied: its media events must not be reported. */

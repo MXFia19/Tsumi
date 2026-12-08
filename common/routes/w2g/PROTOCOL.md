@@ -1,8 +1,8 @@
 # Watch Together protocol
 
-This is the contract shared by the desktop app (Svelte renderer of the Electron app, `common/routes/w2g/`) and the native iOS app (`ios-native/Tsumi/WatchTogether/`). Both apps must implement the whole document, so any client can join any lobby.
+This is the contract shared by the desktop app (Svelte renderer of the Electron app, `common/routes/w2g/`) and the native iOS app (`ios-native/Tsumi/WatchTogether/`). Both apps must implement the whole document, so any client can join any lobby. The website (`web/`, v2.7) runs the desktop app's engine in a browser.
 
-The wire `protocol` is `2`. The document grew by revisions, each additive (v2.1 to v2.6, at the end); the latest is v2.6. Desktop: the pure rules are in `components/sync.js` (tests: `sync.test.mjs`, and `w2g.test.mjs` for whole clients over a fake transport), the client in `components/w2g.js`. iOS: `W2GSync*.swift` and `WatchTogetherClient.swift`.
+The wire `protocol` is `2`. The document grew by revisions, each additive (v2.1 to v2.7, at the end); the latest is v2.7. Desktop: the pure rules are in `components/sync.js` (tests: `sync.test.mjs`, and `w2g.test.mjs` for whole clients over a fake transport), the client in `components/w2g.js`. iOS: `W2GSync*.swift` and `WatchTogetherClient.swift`.
 
 ## Transport (unchanged)
 
@@ -33,7 +33,7 @@ The wire `protocol` is `2`. The document grew by revisions, each additive (v2.1 
 
 `init` gains optional fields:
 - `displayName`: a name typed by an anonymous user, shown instead of the id.
-- `client`: `"tsumi-desktop" | "tsumi-android" | "tsumi-ios"`.
+- `client`: `"tsumi-desktop" | "tsumi-android" | "tsumi-ios" | "tsumi-web"` (v2.7, the website).
 - `protocol`: `2`.
 
 `player` gains optional fields. v1 senders omit them, and receivers then use the sender's `userId` as `by` and infer `action`:
@@ -489,3 +489,109 @@ The decision is taken a moment after the app went to the background, with some b
 ### Links
 
 `tsumi://w2g/` without a code (the desktop jump-list task "Create a New Watch Together Lobby") opens Watch Together. The desktop app creates a lobby when it is not in one; the iOS app shows the Watch Together screen.
+
+## v2.7 additions: the website and its video relay
+
+The website (`web/`, a static page) joins lobbies from a browser, for people who do not install the app. It has no extensions, so it cannot play an episode itself: a member of the desktop app sends it its video. Everything here is additive: a client that ignores it keeps working, and the website is simply a member that never plays anything (its `status` mirrors the video it receives, see below).
+
+### `init`
+
+- The website sends `client: "tsumi-web"` and the features `["voice"]`: no `"queue"`, as it can't play an episode (while it is the host, nobody has a queue).
+- `"relay"` in `init.features`: the member can send its video. The desktop app announces it (Electron only: Android and the TV app don't); the iOS app doesn't. The setting "Share My Episode With the Website" (Settings › Social, on by default; called "Share My Video With the Website" before v2.8, same key `w2gRelay`) does not change the announcement: a member with it off refuses with `off`.
+
+### Events
+
+All three are sent to one member, never broadcast.
+
+| type | payload | who sends | effect |
+|---|---|---|---|
+| `relayAsk` | `{ id }` | the website | Asks a `"relay"` member for its video. `id`: 16 hex characters chosen by the website, echoed by the other two events. |
+| `relaySignal` | `{ id, sdp: { type: "offer" \| "answer", sdp } }` | the sender (offer), the website (answer) | Signaling of the video link, as `voiceSignal`: no trickle, every candidate in the SDP. |
+| `relayStop` | `{ id, reason? }` | either side | The link ends or is refused. `reason`, from the sender: `"full"` (already sends to 4 members), `"off"` (the setting is off), `"idle"` (its player has no episode), `"left"` (it leaves the lobby). Without a reason: the link failed, or the website stopped watching. Any other reason is dropped. |
+
+Rate limit: `relayAsk` and a `relaySignal` offer share the bucket "relay" (burst 6, then 1 every 5 s) per data channel, as they each start a peer connection.
+
+### The link
+
+- One dedicated `RTCPeerConnection` per website member, offered by the sender, with the same STUN servers (and the optional TURN server) as voice. A send-only video transceiver, a send-only audio transceiver, and a data channel `"relay"` created before the offer.
+- **Picture:** the player's picture (the debanded one when deband is on) with the subtitles drawn in, at most 1280 pixels wide, about 30 frames per second, `degradationPreference: "maintain-framerate"`. **Sound:** the video element's own sound, before the app's volume.
+- **Bitrate:** `max(1 Mb/s, 4 Mb/s ÷ √viewers)` per link, at most 4 links per sender. One capture is shared by every link, started with the first and stopped with the last.
+- **Next episode:** the links stay up; the sound track is replaced (`replaceTrack`) when the player opens another file.
+- **Data channel:** every second, and when it opens, the sender writes `{ time, duration, paused, rate, mediaKey, state }` as JSON (`state`: `playing`, `paused`, `buffering`, `loading` or `idle`; at most 1000 characters; a message that does not fit is ignored).
+- **Failure:** a link not connected after 20 s, or whose ICE fails, is closed and the other side gets `relayStop` without a reason.
+- **End:** the sender stops every link with `idle` when its player closes the episode, with `off` when the setting is turned off, with `left` when it leaves the lobby. Each side closes the links with a member that leaves.
+
+### Which member the website watches
+
+Every second, the website picks a sender among the members it is connected to:
+1. Eligible: it announces `"relay"`, is not a copy of another member's key (v2.6), its `status` is fresh (received less than 10 s ago), its `state` is `playing`, `paused` or `buffering`, and its `mediaKey` is the lobby media's when there is one.
+2. The member it already watches, while eligible. Else the host, else the smallest member key.
+3. A member that refused is skipped for a while: `off` 60 s, `full` 30 s, `idle` 10 s (until its status catches up); 5 failures in a row, 30 s. The website asks again 3 s after a link ended.
+
+The website shows why it has no video: nobody announces `"relay"`, nobody of them plays the lobby episode, refused (full, off), or the link failed.
+
+### What the website does in the lobby
+
+- **Status:** it mirrors the video it receives: `state`, `time`, `mediaKey` and `rate` of the data channel, `source` "Relay · name of the sender", and the sender's `nowPlaying` (its title and episode label). The other members see it as watching that episode, in sync or not, like any member.
+- **Controls:** play, pause and seek on the website go through the usual `player` event with the sender's `mediaKey`, so the sender (and everyone) applies them. In `host` mode a website member that is not the host is blocked as in the apps and can send a `request`.
+- **Host:** the website can't choose an episode. When it is the host (it created the lobby, or got the role by migration), it hands the role (`host`) to the member it watches, once per member: if that member hands it back, it keeps it.
+- **Voice, chat, reactions, requests:** as in the apps. The website shows no queue.
+- The sender adds a chat line "X is watching through your video", once per member.
+
+### Security
+
+The website only reads what the sender's player shows: the picture and sound, never the stream URL nor the file. A member gets a video only by asking with `relayAsk`; a sender with the setting off sends nothing. (v2.8 adds the stream link, given only to `linkAsk` and only when it holds nothing of the user's: see below.)
+
+## v2.8 additions: stream links for the website
+
+Most episodes come from a public link that a browser can play by itself. Before asking for a member's video (v2.7), the website asks an app for the link of the episode it plays and plays it in its own video element: no upload from the member, any number of viewers, the full quality of the stream. Links that hold something of the user's are never given, and the website falls back to the video relay for them. Additive like v2.7: an app that ignores `linkAsk` is asked for its video, as before.
+
+### `init`
+
+- `"links"` in `init.features`: the member answers `linkAsk`. Every app announces it (desktop, Android, TV, iOS), the website doesn't. As for `"relay"`, the setting "Share My Episode With the Website" (`w2gRelay`, on by default) doesn't change the announcement: a member with it off answers `off`.
+
+### Events
+
+Both are sent to one member, never broadcast.
+
+| type | payload | who sends | effect |
+|---|---|---|---|
+| `linkAsk` | `{ id }` | the website | Asks a `"links"` member for the link of the episode it plays. `id`: 16 hex characters, echoed by the answer. |
+| `linkInfo` | `{ id, mediaKey, url, type, needs, subtitles }` or `{ id, reason }` | the app asked | The link, or why there is none. |
+
+`linkInfo` fields:
+- `mediaKey`: the app's own `status.mediaKey` when it answered (the website plays the link only for that episode).
+- `url`: http(s), at most 4096 characters.
+- `type`: `"hls"` (an HLS playlist), `"file"` (a video file) or `null` (the link doesn't say: the website tries its video element, then hls.js).
+- `needs`: names of the headers the app opens the stream with that a browser can't set, among `"referer"`, `"origin"` and `"user-agent"` (others are dropped). Never their values. The website plays the link without them, and tells the viewer which one its server may want when the link fails.
+- `subtitles`: at most 8 `{ url, label }` (http(s), label at most 60 characters): the subtitle files the player loaded from a link (WebVTT, SRT or ASS; the website converts SRT and ASS to WebVTT and keeps only their text).
+- `reason`: `"off"` (the setting is off), `"idle"` (no episode in the player) or `"private"` (the link holds something of the user's, see Security). Any other reason drops the event, as does a link without `url` or `mediaKey`.
+
+Rate limit: `linkAsk` is in the bucket "relay" of v2.7 (burst 6, then 1 every 5 s per data channel).
+
+### Which member the website asks
+
+Every second, before the video relay:
+1. Among the members announcing `"links"`, the same pick as for the relay (fresh `status`, playing the lobby episode, the member it already plays, else the host, else the smallest member key), skipping the members that gave no link for the episode they play now.
+2. It sends `linkAsk` when it plays no link of that member for that episode yet (another member, or that member moved to another episode). No answer within 6 s: that member and episode are skipped for 30 min.
+3. A refusal skips the member: `off` for 60 s (any episode), `idle` for 10 s (its `status` is late), `private` for 30 min (that episode only).
+4. While a link plays or an answer is awaited, the website asks nobody for a video. Without a link, it goes on as in v2.7.
+
+### What the website does with a link
+
+- It re-checks the link (http(s), a public host, no user name or password) and drops subtitles that are not.
+- HLS goes through hls.js (1.4.5, the same pinned file and hash as the desktop app) when the browser has Media Source Extensions, else the browser's own HLS (Safari, iPhone). Other links go in the video element as they are. Requests carry no referrer; subtitle files are fetched without cookies.
+- **Failure:** the video does not start within 15 s, or the browser can't read it (an error, CORS, a header it can't send): the member and episode are skipped for 30 min and the website asks for that member's video (v2.7), with a line saying why ("X's link doesn't play in a browser…").
+- **Sync:** the website is then a member with its own player, like an app: once the video loaded, it jumps to the expected position of the member who gave the link, then sends `status` (`source` "Link · name of that member") and `player` for its own play, pause and seek, and applies the lobby's like an app.
+- **Next episode:** when the member's `status.mediaKey` changes, the website asks again; the link of the episode before stops.
+- The app adds a chat line "X got the link of your episode, to watch it on the website", once per member.
+
+### Security
+
+What is never given (the answer is `private`):
+- Links to the device or its network (the torrent server, the local proxy), `file:` links (downloads), links with a user name or password.
+- Links with an account's key in the query (`apikey`, `api_key`, `api-key`, `password`, `passwd`, `pass`, `pwd`).
+- Links (and subtitles) on the host of an installed Stremio addon: their path carries the addon's configuration (a debrid key, a token).
+- Streams opened with a header other than Referer, Origin, User-Agent and those that change nothing (Accept, Range…): a Cookie, an Authorization or a token header means the link is the user's to open.
+
+A signed link (a CDN signature or an expiry in the query) is given: it opens that one episode, for a while, and nothing else. Members can see the link given to them, as anyone who watches can record the video.

@@ -31,5 +31,11 @@ test('the renderer pins the same file and hash (common/modules/streaming.js)', (
   assert.equal(Buffer.from(HLS_JS_SHA384, 'base64').length, 48)
 })
 
+test('the website pins the same file and hash (web/src/hls.js)', () => {
+  const site = readFileSync(new URL('../../../../web/src/hls.js', import.meta.url), 'utf8')
+  assert.ok(site.includes(`'${HLS_JS_URL}'`), 'HLS_JS_URL differs')
+  assert.ok(site.includes(`'sha384-${HLS_JS_SHA384}'`), 'HLS_JS_INTEGRITY differs')
+})
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

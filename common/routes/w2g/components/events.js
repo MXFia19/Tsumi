@@ -33,7 +33,14 @@ export const EventTypes = {
   QueueEvent: 'queue',
   QueueAddEvent: 'queueAdd',
   QueueVoteEvent: 'queueVote',
-  QueueRemoveEvent: 'queueRemove'
+  QueueRemoveEvent: 'queueRemove',
+  // v2.7
+  RelayAskEvent: 'relayAsk',
+  RelaySignalEvent: 'relaySignal',
+  RelayStopEvent: 'relayStop',
+  // v2.8
+  LinkAskEvent: 'linkAsk',
+  LinkInfoEvent: 'linkInfo'
 }
 
 /** Type of the chat lines created locally (joins, leaves, actions, requests). Never sent. */
