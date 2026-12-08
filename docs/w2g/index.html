@@ -32,6 +32,7 @@
     <p id="text">Opening Tsumi…</p>
     <a id="open" class="btn primary" href="#">Open in Tsumi</a>
     <button id="copy" class="btn secondary" type="button">Copy lobby code</button>
+    <a id="web" class="btn secondary" href="../watch/">Watch in the browser, without the app</a>
     <a class="btn secondary" href="../">I don't have Tsumi: download it</a>
     <p class="small">Lobby code: <code id="code">—</code></p>
   </main>
@@ -54,13 +55,15 @@
       var link = 'tsumi://w2g/' + code
       document.getElementById('code').textContent = code
       open.href = link
+      // The Watch Together website (docs/watch, built from web/): the same lobby from a browser.
+      document.getElementById('web').href = '../watch/#' + code
       copy.addEventListener('click', function () {
         var done = function () { copy.textContent = 'Code copied' }
         if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, function () {})
       })
       // Try to open the app right away; if nothing happens, the buttons stay available.
       setTimeout(function () { location.href = link }, 150)
-      setTimeout(function () { text.textContent = 'If Tsumi didn\'t open, tap the button below.' }, 1500)
+      setTimeout(function () { text.textContent = 'If Tsumi didn\'t open, tap the button below, or watch in your browser.' }, 1500)
     })()
   </script>
 </body>
