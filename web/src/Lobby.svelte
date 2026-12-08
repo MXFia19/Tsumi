@@ -27,7 +27,12 @@
   let needsTap = false
   let volume = 1
   let muted = false
-  let fullscreen = false
+  // Full screen: the stage in the browser's full screen; on iPhones, which only put a video in full screen, the video
+  // in the iOS player (its own controls, the subtitles of the video); else the stage over the whole window.
+  let elementFullscreen = false
+  let videoFullscreen = false
+  let windowFullscreen = false
+  $: fullscreen = elementFullscreen || videoFullscreen || windowFullscreen
 
   $: linkMode = $link.state === 'ready'
   $: showVideo(linkMode ? $link : null, $relay.stream, videoEl)
@@ -348,14 +353,44 @@
     seekTo(target)
   }
 
+  const fullscreenElement = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null
   async function toggleFullscreen () {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen()
-      else await stage.requestFullscreen()
-    } catch {}
+    if (windowFullscreen) {
+      windowFullscreen = false
+      return
+    }
+    if (fullscreenElement()) {
+      try { await (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document) } catch {}
+      return
+    }
+    // Not on iPhones (fullscreenEnabled is false there). webkitRequestFullscreen: Safari on iPads before 16.4.
+    if (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) {
+      if (stage.requestFullscreen) {
+        try {
+          await stage.requestFullscreen()
+          return
+        } catch {}
+      } else if (stage.webkitRequestFullscreen) {
+        stage.webkitRequestFullscreen()
+        return
+      }
+    }
+    // iPhone: the video's own full screen, once it has a picture (called at once: iOS wants it from the tap).
+    if (videoEl?.webkitEnterFullscreen && videoEl.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      try {
+        videoEl.webkitEnterFullscreen()
+        return
+      } catch {}
+    }
+    windowFullscreen = true
   }
   function onFullscreen () {
-    fullscreen = !!document.fullscreenElement
+    elementFullscreen = !!fullscreenElement()
+  }
+  /** Back from the iOS player: the relay's video keeps playing (its pause there only stopped the picture here). */
+  function onVideoFullscreenEnd () {
+    videoFullscreen = false
+    if (!playing && shownStream && videoEl?.paused) play()
   }
 
   // Controls over the video hide after 3 s without a move while it plays.
@@ -376,6 +411,8 @@
       togglePlay()
     } else if (event.key === 'f') {
       toggleFullscreen()
+    } else if (event.key === 'Escape' && windowFullscreen) {
+      windowFullscreen = false
     } else if (event.key === 'm') {
       muted = !muted
     } else if (event.key === 'c') {
@@ -504,12 +541,13 @@
 </script>
 
 <svelte:window on:keydown={onKey} />
-<svelte:document on:fullscreenchange={onFullscreen} />
+<svelte:document on:fullscreenchange={onFullscreen} on:webkitfullscreenchange={onFullscreen} />
 
 <div class='lobby'>
-  <section class='stage' class:idle={idle && connected && !isPaused} bind:this={stage} on:mousemove={wake} on:click={wake} role='presentation'>
+  <section class='stage' class:idle={idle && connected && !isPaused} class:window={windowFullscreen} bind:this={stage} on:mousemove={wake} on:click={wake} role='presentation'>
     <!-- svelte-ignore a11y-media-has-caption -->
     <video bind:this={videoEl} playsinline autoplay on:dblclick={toggleFullscreen}
+      on:webkitbeginfullscreen={() => { videoFullscreen = true }} on:webkitendfullscreen={onVideoFullscreenEnd}
       on:loadedmetadata={onLoadedMetadata} on:durationchange={() => { videoDuration = Number.isFinite(videoEl?.duration) ? videoEl.duration : 0 }}
       on:play={() => mediaEvent('play')} on:pause={() => mediaEvent('pause')} on:seeking={() => mediaEvent('seeking')} on:seeked={() => mediaEvent('seeked')}
       on:timeupdate={onTimeupdate} on:waiting={onWaiting} on:playing={onPlaying} on:error={onVideoError}></video>
@@ -664,6 +702,13 @@
   .stage.idle {
     cursor: none;
   }
+  /* Full screen without the browser's: the stage over the whole window (the toasts stay above it). */
+  .stage.window {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    aspect-ratio: auto;
+  }
   video {
     position: absolute;
     inset: 0;
@@ -793,8 +838,10 @@
     min-width: 3.2rem;
     text-align: center;
   }
+  /* Shrinks below the range input's own width, so the buttons after it stay on a phone's screen. */
   .seek {
     flex: 1;
+    min-width: 0;
     accent-color: var(--accent);
   }
   .volume {
@@ -998,6 +1045,13 @@
     }
     .volume {
       display: none;
+    }
+    .bar {
+      gap: .35rem;
+      padding: 1.6rem .6rem .6rem;
+    }
+    .time {
+      min-width: 2.6rem;
     }
   }
 </style>
