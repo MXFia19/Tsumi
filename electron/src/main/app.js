@@ -15,7 +15,7 @@ try {
   console.warn('electron-shutdown-handler not available (native module not built), graceful shutdown on Windows will be limited')
 }
 
-import { development, getWindowState, saveWindowState, getDefaultBounds, openExternal, store } from './util.js'
+import { development, getWindowState, saveWindowState, getDefaultBounds, openExternal, store, gpuDisabled } from './util.js'
 import { isAppUrl, isExternalUrl, isWebUrl } from './security.js'
 import Discord from './discord.js'
 import Trakt from './trakt.js'
@@ -524,8 +524,25 @@ export default class App {
           ]
         : []),
       { type: 'separator' },
+      // Always there, even before the page is ready: the way out of a blank window (util.js gpuDisabled).
+      {
+        label: gpuDisabled ? 'Restart With Graphics Acceleration' : 'Restart Without Graphics Acceleration',
+        click: () => this.restartGraphics(gpuDisabled)
+      },
+      { type: 'separator' },
       { label: 'Quit', click: () => this.destroy() }
     ]))
+  }
+
+  /**
+   * Turns graphics acceleration off (or back on) for the next starts, and restarts.
+   * @param {boolean} enable
+   */
+  restartGraphics (enable) {
+    if (this.destroyed) return
+    store.set('disableGpu', !enable)
+    app.relaunch()
+    this.destroy()
   }
 
   restoreWindow () {

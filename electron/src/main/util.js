@@ -1,4 +1,5 @@
 import { app, ipcMain, shell, screen } from 'electron'
+import log from 'electron-log'
 import Store from './store.js'
 import { isExternalUrl } from './security.js'
 
@@ -27,6 +28,18 @@ const flags = [
 ]
 for (const [flag, value] of flags) app.commandLine.appendSwitch(flag, value)
 app.commandLine.appendSwitch('use-angle', store.get('angle') || 'default')
+
+/**
+ * Tray "Restart Without Graphics Acceleration" (app.js): on some graphics drivers the window stays an empty dark
+ * rectangle (the page runs, its frames never reach the screen), and the tray is all that is left to reach. Software
+ * rendering then: slower video, but the app shows.
+ */
+export const gpuDisabled = store.get('disableGpu') === true
+if (gpuDisabled) {
+  app.disableHardwareAcceleration()
+  // In the log users export (the console of this process isn't).
+  log.warn('Graphics acceleration is off (tray menu: Restart With Graphics Acceleration)')
+}
 
 /**
  * Opens a link with the system (browser, mail app). Only http(s) and mailto: shell.openExternal would also run
