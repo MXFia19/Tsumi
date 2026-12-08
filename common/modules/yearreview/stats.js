@@ -204,6 +204,21 @@ export function priorFromActivities (activities, media) {
   return prior
 }
 
+/**
+ * Keeps the non-empty fields of both media records (list entries carry the studios, activities do not).
+ * Either side may be missing: a title of the year's activity that was since removed from the list has no entry,
+ * and an incremental refresh only re-reads the latest activity.
+ */
+export function mergeMedia (current, next) {
+  if (!current) return next || null
+  if (!next) return current
+  const merged = { ...current }
+  for (const [key, value] of Object.entries(next)) {
+    if (value !== null && value !== undefined && !(Array.isArray(value) && !value.length)) merged[key] = value
+  }
+  return merged
+}
+
 function topBy (map, limit, compare) {
   return [...map.values()].sort(compare).slice(0, limit)
 }

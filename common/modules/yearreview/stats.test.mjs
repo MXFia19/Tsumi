@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {
   yearBounds, parseProgress, activityKind, fuzzyToTime, dayKey, formatDay, formatShortDay, hoursValue, formatNumber,
-  episodeMinutes, plural, mediaNeedingPrior, priorFromActivities, computeYearStats, computeLocalStats, availableYears, bannerYear
+  episodeMinutes, plural, mediaNeedingPrior, priorFromActivities, mergeMedia, computeYearStats, computeLocalStats, availableYears, bannerYear
 } from './stats.js'
 
 let passed = 0
@@ -259,6 +259,17 @@ test('priorFromActivities keeps the newest usable activity per title', () => {
     { mediaId: 4, status: 'completed', progress: null }
   ], media)
   assert.deepEqual(prior, { 2: 18, 1: 0, 4: 12 })
+})
+
+test('mergeMedia keeps the non-empty fields and accepts a missing side', () => {
+  const fromActivity = { id: 7, title: 'Show', cover: 'a.jpg', genres: ['Drama'], studios: [] }
+  const fromEntry = { id: 7, title: 'Show', cover: null, genres: [], studios: ['MAPPA'] }
+  assert.deepEqual(mergeMedia(fromActivity, fromEntry), { id: 7, title: 'Show', cover: 'a.jpg', genres: ['Drama'], studios: ['MAPPA'] })
+  // A title of the year's activity that is no longer in the list has no entry (this threw before).
+  assert.equal(mergeMedia(fromActivity, null), fromActivity)
+  assert.equal(mergeMedia(fromActivity, undefined), fromActivity)
+  assert.equal(mergeMedia(null, fromEntry), fromEntry)
+  assert.equal(mergeMedia(undefined, undefined), null)
 })
 
 test('computeLocalStats sums local history of the year', () => {

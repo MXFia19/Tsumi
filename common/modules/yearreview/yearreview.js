@@ -5,7 +5,7 @@ import { writable } from 'simple-store-svelte'
 import { alToken, malToken } from '@/modules/settings.js'
 import { anilistClient } from '@/modules/anilist.js'
 import { cache, caches } from '@/modules/cache.js'
-import { computeYearStats, computeLocalStats, availableYears, mediaNeedingPrior, priorFromActivities, yearBounds, MONTH_NAMES } from './stats.js'
+import { computeYearStats, computeLocalStats, availableYears, mediaNeedingPrior, priorFromActivities, mergeMedia, yearBounds, MONTH_NAMES } from './stats.js'
 import Debug from 'debug'
 const debug = Debug('ui:yearreview')
 
@@ -209,16 +209,6 @@ function mainStudios (edges) {
   const named = (edges || []).filter(edge => edge?.node?.name)
   const main = named.filter(edge => edge.isMain)
   return [...new Set((main.length ? main : named.filter(edge => edge.node.isAnimationStudio)).map(edge => edge.node.name))]
-}
-
-/** Keeps the non-empty fields of both (list entries carry the studios, activities do not). */
-function mergeMedia (current, next) {
-  if (!current) return next
-  const merged = { ...current }
-  for (const [key, value] of Object.entries(next)) {
-    if (value !== null && value !== undefined && !(Array.isArray(value) && !value.length)) merged[key] = value
-  }
-  return merged
 }
 
 async function fetchEntries (account, { signal, onWait }) {
