@@ -311,7 +311,7 @@ enum ShellAppInfo {
 enum ShellSettingsDefaults {
   private static let layoutKey = "tsumi.shell.svelteLayoutApplied"
 
-  /// settings.js setDefaults: the 14 section base layout plus the custom / western sections not in it.
+  /// settings.js setDefaults: the base layout (HomeSectionsService.defaultLayout) plus the custom / western sections not in it.
   static func svelteLayout(_ values: SettingsValues) -> [HomeSectionSetting] {
     var layout = HomeSectionsService.defaultLayout
     var titles = Set(layout.map { $0.title })

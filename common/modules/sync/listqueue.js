@@ -5,6 +5,7 @@ import { alToken, malToken, profiles, settings } from '@/modules/settings.js'
 import { mediaCache } from '@/modules/cache.js'
 import { isAniListTokenUsable } from '@/modules/auth/expiry.js'
 import Helper from '@/modules/helper.js'
+import { isTrackable, recordWatched } from '@/modules/library/library.js'
 import { accountKey, profileAccount, keptUpdates, sameUpdate, withUpdate, accountUpdates, sendOutcome, isOutage, RETRY_STATUSES } from '@/modules/sync/pendingupdates.js'
 import Debug from 'debug'
 const debug = Debug('ui:listqueue')
@@ -88,6 +89,8 @@ function enqueue (filemedia, error) {
 export async function updateEntryOrQueue (filemedia) {
   // A module result opened as it is (sora/resultpage.js) is on no list.
   if (filemedia?.media?.isSora) return { status: 'skipped' }
+  // Movies and series of TMDB have their own list, on this device (modules/library).
+  if (isTrackable(filemedia?.media)) return recordWatched(filemedia)
   if (isOffline()) {
     enqueue(filemedia, 'offline')
     return { status: 'queued' }

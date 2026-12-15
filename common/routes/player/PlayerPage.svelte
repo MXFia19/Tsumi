@@ -2650,6 +2650,7 @@
       (video?.readyState || external) &&
       currentTime >= safeduration * threshold &&
       (media?.media?.episodes ||
+        media?.media?.isTmdb ||
         media?.media?.nextAiringEpisode?.episode >=
         (media.episodeRange?.last || media.episode))
     ) {

@@ -69,7 +69,7 @@ export function mdblistUnlink () {
  * @param {any} [body]
  * @returns {Promise<{ status: number, data: any } | null>}
  */
-async function request (method, path, body) {
+export async function mdblistRequest (method, path, body) {
   if (!canInvoke || !mdblistConnected()) return null
   try {
     return await IPC.invoke('mdblist:request', { method, path, body })
@@ -95,7 +95,7 @@ export function mdblistTarget (media, episode) {
  * @param {number} progress 0-100
  */
 export async function mdblistScrobble (action, target, progress) {
-  const res = await request('POST', `/scrobble/${action}`, mdblistBody(target, progress, VERSION?.app))
+  const res = await mdblistRequest('POST', `/scrobble/${action}`, mdblistBody(target, progress, VERSION?.app))
   if (res && res.status >= 400) debug(`MDBList scrobble ${action} returned ${res.status}`)
   return res
 }

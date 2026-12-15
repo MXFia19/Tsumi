@@ -20,7 +20,7 @@ enum BrowseMediaInfo {
   /// Latest copy of a media (mediaCache) with its current list entry. Reads the list revision so the
   /// calling view refreshes after a list change.
   static func current(_ media: Media) -> Media {
-    _ = MediaListService.shared.revision
+    trackList(media)
     if let stored = MediaStore.shared.media(media.id) {
       return stored
     }
@@ -32,8 +32,18 @@ enum BrowseMediaInfo {
   }
 
   static func entry(_ media: Media) -> ListEntry? {
-    _ = MediaListService.shared.revision
+    trackList(media)
     return MediaListService.shared.entry(for: media)
+  }
+
+  /// Registers the calling view for the changes of the list of a media: AniList / MyAnimeList for anime, My Lists for the
+  /// movies and series of TMDB.
+  static func trackList(_ media: Media) {
+    if LibraryStore.isTrackable(media) {
+      _ = LibraryStore.shared.revision
+    } else {
+      _ = MediaListService.shared.revision
+    }
   }
 
   /// getPlayButtonText: Watch Now / Continue Now / Rewatch Now.
@@ -42,19 +52,30 @@ enum BrowseMediaInfo {
     return entry.status == .completed ? "Rewatch Now" : "Continue Now"
   }
 
+  /// Play button of the details: a series of My Lists also tells the episode, "Continue S2 E5".
+  static func detailPlayText(_ media: Media) -> String {
+    let entry = self.entry(media)
+    if let entry, entry.progress > 0, entry.status != .completed,
+       let title = LibraryStore.shared.entry(of: media), !(title.seasons ?? []).isEmpty {
+      return "Continue " + LibraryLogic.episodeLabel(title, LibraryLogic.nextEpisode(title))
+    }
+    return playButtonText(entry)
+  }
+
   /// Anime that are not released yet cannot be played (western titles can).
   static func isPlayable(_ media: Media) -> Bool {
     !(media.status == .notYetReleased && media.source != .tmdb)
   }
 
-  /// Scoring.svelte is shown when logged in, for AniList media only (`typeof media.id !== 'string'`).
+  /// Scoring.svelte is shown when logged in for anime, and always for the movies and series of TMDB: their list is on
+  /// this device (LibraryStore).
   static func canEditList(_ media: Media) -> Bool {
-    ProfilesService.shared.isAuthorized && media.source == .anilist
+    LibraryStore.isTrackable(media) || (ProfilesService.shared.isAuthorized && media.source == .anilist)
   }
 
-  /// Favourite button: AniList account and AniList media.
+  /// Favourite button: AniList account for anime, My Lists for movies and series.
   static func canFavourite(_ media: Media) -> Bool {
-    ProfilesService.shared.isAniList && media.source == .anilist
+    LibraryStore.isTrackable(media) || (ProfilesService.shared.isAniList && media.source == .anilist)
   }
 
   static func formatText(_ media: Media) -> String {
@@ -190,10 +211,16 @@ enum BrowseActions {
   }
 
   /// playMedia of anime.js: continues after the list progress (zero episode aware), a completed entry
-  /// becomes Rewatching from the start. `force` opens the extension picker (right click / long press).
+  /// becomes Rewatching from the start. `force` opens the extension picker (right click / long press). Movies and series
+  /// follow My Lists (LibraryStore.episodeToPlay).
   static func playMedia(_ media: Media, force: Bool = false) {
     guard BrowseMediaInfo.isPlayable(media) else { return }
     Task { @MainActor in
+      if LibraryStore.isTrackable(media) {
+        let episode = await LibraryStore.shared.episodeToPlay(media)
+        PlaybackRequestCoordinator.shared.play(media: media, episode: episode, force: force)
+        return
+      }
       let episode = await MediaListService.shared.startEpisode(for: media)
       PlaybackRequestCoordinator.shared.play(media: media, episode: EpisodeRef(number: episode, season: nil, localEpisode: nil), force: force)
     }
@@ -212,6 +239,7 @@ enum BrowseActions {
   /// favourite state refreshes (BrowseFavouriteStore).
   @discardableResult
   static func toggleFavourite(_ media: Media) -> Bool {
+    if LibraryStore.isTrackable(media) { return LibraryStore.shared.toggleFavourite(media) }
     let value = Services.shared.details.toggleFavourite(media)
     BrowseFavouriteStore.shared.changed()
     return value
@@ -219,6 +247,7 @@ enum BrowseActions {
 
   /// Favourite state; reading it registers the view for favourite changes.
   static func isFavourite(_ media: Media) -> Bool {
+    if LibraryStore.isTrackable(media) { return LibraryStore.shared.isFavourite(media) }
     _ = BrowseFavouriteStore.shared.revision
     return Services.shared.details.isFavourite(media)
   }

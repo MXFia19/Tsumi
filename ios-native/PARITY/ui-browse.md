@@ -28,6 +28,9 @@ Svelte sources covered (abbreviation used in the tables):
 | SCO | `common/components/Scoring.svelte` |
 | TR | `common/modals/TrailerModal.svelte` |
 | ST | `common/components/Status.svelte` |
+| LB | `common/components/library/LibraryButtons.svelte` |
+| LS | `common/routes/library/LibrarySection.svelte` |
+| LP | `common/routes/library/LibraryPage.svelte` (data part in `services.md` §14) |
 
 Swift code: `ios-native/Tsumi/UI/Browse/`
 
@@ -38,10 +41,14 @@ Swift code: `ios-native/Tsumi/UI/Browse/`
 | `BrowseCards.swift` | `BrowseCardStyle`, `BrowseMediaCard` (Card), `BrowseMediaMenuItems`, `BrowseFavouriteMenuButton`, `BrowseAiringLine`, `BrowseAiringBadge`, `BrowseDubFeed`, `BrowseAudioLabel`, `BrowseSmallCard`, `BrowseFullCard`, `BrowseMediaChips`, `BrowsePreviewCard` |
 | `BrowseEpisodeCards.swift` | `BrowseEpisodeCardData` (feed item or trace.moe match), `BrowseEpisodeCardState`, `BrowseEpisodeCard`, `BrowseEpisodeCardContent`, `BrowseEpisodeMetaLine`, `BrowseEpisodeThumbnail`, `BrowseEpisodePreviewCard` |
 | `BrowseSkeletons.swift` | `BrowseSmallCardSkeleton`, `BrowseFullCardSkeleton`, `BrowseEpisodeCardSkeleton`, `BrowseBannerSkeleton`, `BrowseEpisodeRowSkeleton`, `BrowseErrorCard` |
-| `BrowseListEditor.swift` | `BrowseListEditorButton`, `BrowseListEditor` (Scoring) |
+| `BrowseListEditor.swift` | `BrowseListEditorButton`, `BrowseListEditorSheet` (the editor of the media: anime or My Lists), `BrowseListEditor` (Scoring) |
+| `LibraryListEditor.swift` | `LibraryListEditor` (Scoring of the movies and series of My Lists) |
+| `LibraryButtons.swift` | `LibraryWatchLater`, `LibraryWatchLaterButton`, `LibraryWatchLaterMenuButton`, `LibraryEpisodeMark`, `LibraryEpisodeMarkButton`, `LibraryEpisodeMarkAction` |
+| `LibraryHomeRow.swift` | `LibraryCard`, `LibraryHomeRowView` |
+| `LibraryView.swift` | **`LibraryView`** (My Lists), `LibraryContent`, `LibraryChipRow`, `LibraryChip`, `LibraryToolRow`, `LibraryListsRow`, `LibraryGrid`, `LibraryEmptyText`, `LibraryAnimeLists`, `LibraryAnimeRows` |
 | `BrowseTrailer.swift` | `BrowseTrailerSheet`, `BrowseYouTubePlayer` (WKWebView) |
 | `BrowseFilters.swift` | `BrowseSearchFilters` (search object, persistence, loader variables), `BrowseOption`, `BrowseFilterOptions`, `BrowseFilterContext`, `BrowseFilterBadge`, `BrowseFilterBadgesView`, `BrowseTriState`, `BrowseTriStateRow`, `BrowseTagPicker`, `BrowseFilterSheet` |
-| `HomeView.swift` | **`HomeView`**, `BrowseHomeModel`, `BrowseSectionRowModel`, `BrowseHomeSectionRow` |
+| `HomeView.swift` | **`HomeView`**, `BrowseHomeModel`, `BrowseSectionRowModel`, `BrowseSectionRowHeader`, `BrowseHomeSectionRow` |
 | `HomeBanner.swift` | `BrowseBannerModel`, `BrowseHeroBanner`, `BrowseBannerIndicators`, `BrowseBannerIndicator`, `BrowseBannerPage`, `BrowseBannerInfo`, `BrowseBannerButtons`, `BrowseFavouriteButton` |
 | `SearchView.swift` | **`SearchView`**, `BrowseSearchModel`, `BrowseSearchHeader`, `BrowseSourceMenu`, `BrowseSearchField`, `BrowseCardModeButtons`, `BrowseIconButton`, `BrowseIconLabel`, `BrowseSearchResults` |
 | `ScheduleView.swift` | **`ScheduleView`**, `BrowseScheduleModel`, `BrowseScheduleHeader`, `BrowseScheduleContent`, `BrowseScheduleDayHeader` |
@@ -80,6 +87,7 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 1.19 | previewLength from card width (ResizeObserver), first / last card preview offsets | HS 79-95, 112-125 | lazy stacks, context menu previews | n.a. (layout mechanics of the web cards) |
 | 1.20 | Section end gradient | HS 126-137 | — | n.a. (cosmetic overlay) |
 | 1.21 | Pull to refresh | — | `.refreshable` (rows reload their first page, banner reloaded) | extra |
+| 1.22 | Rows of My Lists (Continue Watching, Watch Later, Upcoming Episodes "- Movies & Series"), hidden while empty, the title opens My Lists on the whole list | LS | `LibraryHomeRowView` (follows `LibraryStore`) → `ShellNavigation.openLibrary(_:)` | done |
 
 ## 2. Banner (BN, FB)
 
@@ -101,10 +109,11 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 2.14 | Genres | FB 164-172 | joined line | done |
 | 2.15 | Watch Now / Continue Now / Rewatch Now → playMedia | FB 174-188 | `BrowseBannerButtons` → `BrowseActions.playMedia` | done |
 | 2.16 | View Details | FB 189-195 | `BrowseActions.open` | done |
-| 2.17 | Scoring when logged in (AniList media) | FB 196-198 | `BrowseListEditorButton` | done |
-| 2.18 | Favourite heart (AniList account) | FB 199-224 | `BrowseFavouriteButton` | done |
+| 2.17 | Scoring when logged in (AniList media), always for movies and series (My Lists) | FB 196-198 | `BrowseListEditorButton` | done |
+| 2.18 | Favourite heart (AniList account), My Lists for movies and series | FB 199-224 | `BrowseFavouriteButton` | done |
 | 2.19 | Progress badges (active one fills in 15 s, click selects) | FB 226-245 | `BrowseBannerIndicators` (fill computed from a `TimelineView`, no 15 s `withAnimation` in `onAppear`) | done |
 | 2.20 | Radial gradient, fade-in animation | FB 251-378 | linear gradient, page transition | done (cosmetic difference) |
+| 2.21 | Watch Later of a movie or a series | LB | `LibraryWatchLaterButton` (hidden once the title is started) | done |
 
 ## 3. Media cards (CA, SC, FC, PC, AU)
 
@@ -131,9 +140,11 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 3.19 | PreviewCard banner with image fallbacks | PC 50-53 | `BrowsePreviewCard` | done |
 | 3.20 | PreviewCard muted trailer autoplay + mute button | PC 54-80 | trailer in the details sheet | n.a. (context menu previews are static, no web view) |
 | 3.21 | PreviewCard play button (text by list entry, disabled for unreleased anime) | PC 22-42, 87-91 | menu item `BrowseMediaMenuItems` (+ the play label in the preview) | done |
-| 3.22 | PreviewCard Scoring and Favourite | PC 92-104 | "List Editor" (sheet) and "Favourite / Unfavourite" menu items | done |
+| 3.22 | PreviewCard Scoring and Favourite (My Lists for movies and series) | PC 92-104 | "List Editor" (sheet) and "Favourite / Unfavourite" menu items | done |
 | 3.23 | PreviewCard badges and description | PC 106-158 | `BrowseMediaChips`, description | done |
 | 3.24 | "View Details" and "Choose Extension" (force: extension picker) | — | menu items | extra |
+| 3.25 | PreviewCard Watch Later of a movie or a series | PC, LB | `LibraryWatchLaterMenuButton` (context menu) | done |
+| 3.26 | Label of a card of My Lists ("S2 E5 · 3 left", "S2 E6 · Tomorrow") | CA `label` | `BrowseMediaCard(libraryLabel:)`, shown by the small card | done |
 
 ## 4. Episode cards (EC, EPC)
 
@@ -236,9 +247,9 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 8.6 | Title (select-all) | DM 436-440 | `.textSelection(.enabled)` | done |
 | 8.7 | Alternative titles | DT english / romaji / native | header line (english / romaji / native / synonyms) + details strip | done |
 | 8.8 | Rating %, Format, Episodes (max or ?) or Length, Reviews | DM 441-494 | `BrowseDetailStats` | done |
-| 8.9 | Play button (Watch / Continue / Rewatch Now), disabled when not released | DM 495-504, 198-212 | `BrowseDetailActions` → `playMedia` (+ long press: Choose Extension) | done |
-| 8.10 | Scoring (logged in, AniList media) | DM 506-508 | `BrowseListEditorButton` | done |
-| 8.11 | Favourite (AniList account) | DM 509-533 | `BrowseFavouriteButton`; every heart / menu item observes `BrowseFavouriteStore` | done |
+| 8.9 | Play button (Watch / Continue / Rewatch Now, "Continue S2 E5" for a series of My Lists), disabled when not released | DM 495-504, 198-212 | `BrowseDetailActions` → `playMedia` (+ long press: Choose Extension) | done |
+| 8.10 | Scoring (logged in, AniList media; always for movies and series) | DM 506-508 | `BrowseListEditorButton` | done |
+| 8.11 | Favourite (AniList account, My Lists for movies and series) | DM 509-533 | `BrowseFavouriteButton`; every heart / menu item observes `BrowseFavouriteStore` or `LibraryStore` | done |
 | 8.12 | Trailer button + TrailerModal | DM 534 | `trailerButton` → `BrowseTrailerSheet` | done |
 | 8.13 | Share AniList / TMDB / MyAnimeList (clipboard, right click opens) | DM 535-597 | `BrowseShareLinkButton` (Share to Clipboard, Share sheet, Open in Browser) | done |
 | 8.14 | Following | DM 599 | `BrowseFollowingRow` (profiles loaded when a popover opens) | done |
@@ -261,6 +272,7 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 8.31 | Details.svelte: Season (Kitsu fallback, "In Production") | DT 64-75 | `BrowseMediaInfo.seasonText` | partial: `startDate` year instead of Kitsu |
 | 8.32 | Details.svelte: Status, Studio (TMDB network), Source, Country, Adult | DT 17-63 | `BrowseDetailInfoStrip.items` | done |
 | 8.33 | Details.svelte: English / Romaji / Native | DT 25-27 | strip items | done |
+| 8.34 | Watch Later of a movie or a series | DM, LB | `LibraryWatchLaterButton` | done |
 
 ## 9. Episode list (EL)
 
@@ -287,6 +299,7 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 9.19 | Reverse order | DM 653-678 | `model.reversed` | done |
 | 9.20 | Season picker for TMDB shows | — | `seasonPicker` | extra |
 | 9.21 | Scroll to top on media change | EL 264 | view recreated per media | done |
+| 9.22 | "Mark as watched" / "not watched", up to here / from here (movies and series) | EL `setProgress` | `LibraryEpisodeMarkButton` (eye) and VoiceOver action → `LibraryStore.setProgress` | done |
 
 ## 10. Toggle lists, following, list editor, trailer (TL, FO, SCO, TR, ST)
 
@@ -315,20 +328,38 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 10.21 | youtube-nocookie embed (autoplay, cc_lang_pref=ja), thumbnail while loading | TR 49-69 | `BrowseYouTubePlayer` (WKWebView, inline autoplay, app referrer) over the thumbnail | done |
 | 10.22 | Reset when the title changes | TR 17-26 | `.id(media.id)` | done |
 | 10.23 | Offline / AniList outage status bar | ST | — | n.a. (app-wide bar, belongs to the shell; `ServiceNetworkMonitor.isOnline` is available) |
+| 10.24 | Scoring of a movie or a series: status, episode counted across the seasons ("Season 2, episode 5"), score, custom lists, no account needed | SCO | `LibraryListEditor` (a half point given by a tracker stays while the slider is not moved) | done |
+
+## 11. My Lists (LP)
+
+| # | Svelte feature | Source | Swift | Status |
+|---|---|---|---|---|
+| 11.1 | Type: Movies & Series / Movies / Series / Anime | LP | `LibraryChipRow` of `LibraryType` | done |
+| 11.2 | Lists by status, Favourites, Upcoming, with their number of titles; the rare ones show once used | LP | `LibraryContent.tabs`, `LibraryTab` | done |
+| 11.3 | Custom lists: show, create, rename, delete (confirm) | LP | `LibraryListsRow` | done (names typed in an alert; creating a list that exists shows it) |
+| 11.4 | A list that does not exist any more is ignored, without changing the stored filters | LP `view` | `LibraryView.filter` | done |
+| 11.5 | Search in the lists, sort (not for Upcoming) | LP | `LibraryToolRow` | done |
+| 11.6 | "Sync with your trackers" with a connected tracker | LP | `LibraryToolRow.syncButton` → `LibrarySync.sync()` | done |
+| 11.7 | Totals ("12 movies · 340 episodes · 12 d 4 h watched · 8.5 / 10 on average") | LP | `LibraryContent.statsText` | done |
+| 11.8 | Cards of the list, 60 more at the end of the page | LP | `LibraryGrid` (card type of the settings) | done |
+| 11.9 | Nothing to show: no match, empty list, library not started | LP | `LibraryEmptyText` | done |
+| 11.10 | Anime lists of the AniList / MyAnimeList account; "Log in" without one, nothing is loaded then | LP | `LibraryAnimeLists` (`HomeSectionsService.animeLists`) | done |
+| 11.11 | Filters and scroll position kept when the page is opened again | LP `keepScroll` | `LibraryViewState`; the scroll position stays while the screen is on its navigation stack | done |
+| 11.12 | Pull to refresh (trackers, then the titles whose TMDB data is old) | — | `.refreshable` | extra |
 
 ## Counts
 
 | Status | Rows |
 |---|---|
-| done | 178 |
+| done | 196 |
 | partial | 5 |
 | n.a. | 18 |
-| extra | 10 |
-| **total** | **211** |
+| extra | 11 |
+| **total** | **230** |
 
 ## Wiring notes for the shell
 
-- Names used by the shell: `HomeView()`, `SearchView()`, `ScheduleView()`, `MediaDetailView(media:)`. None of them adds a
+- Names used by the shell: `HomeView()`, `SearchView()`, `ScheduleView()`, `LibraryView()`, `MediaDetailView(media:)`. None of them adds a
   `NavigationStack`; they set `.navigationTitle` (inline) only. `MediaDetailView` has its own close button (calls
   `AppRouter.shared.closeDetails()` and `dismiss()`).
 - Playback starts with `PlaybackRequestCoordinator.shared.play(...)`. Playing from the details sheet needs the

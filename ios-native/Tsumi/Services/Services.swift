@@ -12,6 +12,8 @@ enum TsumiDeepLink: Hashable {
   case malAnime(Int)
   /// tsumi://movie/<tmdbId> (PC: tsumi://anime/tmdb-<tmdbId>): details of a TMDB movie (movie release alerts).
   case movie(Int)
+  /// tsumi://show/<tmdbId> (PC: tsumi://anime/tmdb-<tmdbId> too): details of a TMDB show (new episodes of My Lists).
+  case show(Int)
   /// tsumi://search/<anilistId>: play the anime.
   case play(Int)
   /// tsumi://w2g/<link>
@@ -60,6 +62,9 @@ final class Services {
     notifications.start()
     // Movie release alerts: first check a few seconds after launch, then every 6 hours.
     MovieAlertsService.shared.start()
+    // My Lists: TMDB data and new episodes every hour, and the connected trackers every 15 minutes.
+    LibraryStore.shared.start()
+    LibrarySync.shared.start()
     sections.rebuild()
     observeLifecycle()
     Task.detached(priority: .utility) {
@@ -78,7 +83,7 @@ final class Services {
   }
 
   /// Memory warnings empty the in-memory caches; going to the background writes the media store (its saves are
-  /// grouped every minute otherwise).
+  /// grouped every minute otherwise) and the library.
   private func observeLifecycle() {
     let center = NotificationCenter.default
     observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
@@ -102,7 +107,12 @@ final class Services {
         Services.shared.endSaveTask()
       }
     }
+    let library = LibraryStore.shared
+    let librarySync = LibrarySync.shared
     DispatchQueue.global(qos: .utility).async {
+      // The list of the user first: the media store is a cache.
+      library.saveNow()
+      librarySync.saveNow()
       MediaStore.shared.saveNow()
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
@@ -141,15 +151,19 @@ final class Services {
       return .loginCallback(success: success)
     case "anime":
       let id = Self.trimmed(value)
-      // PC movie release alerts open tsumi://anime/tmdb-<id> (the movie's media id there).
+      // PC movie release alerts and new episodes open tsumi://anime/tmdb-<id> (the media id there, without the type):
+      // a show of the library, else a movie.
       if id.lowercased().hasPrefix("tmdb-") {
-        return Int(id.dropFirst(5)).map { TsumiDeepLink.movie($0) }
+        guard let tmdbId = Int(id.dropFirst(5)) else { return nil }
+        return LibraryStore.shared.media(tmdbId: tmdbId, type: .tv) != nil ? .show(tmdbId) : .movie(tmdbId)
       }
       return Int(id).map { TsumiDeepLink.anime($0) }
     case "malanime":
       return Int(Self.trimmed(value)).map { TsumiDeepLink.malAnime($0) }
     case "movie":
       return Int(Self.trimmed(value)).map { TsumiDeepLink.movie($0) }
+    case "show":
+      return Int(Self.trimmed(value)).map { TsumiDeepLink.show($0) }
     case "search":
       return Int(Self.trimmed(value)).map { TsumiDeepLink.play($0) }
     case "w2g":
@@ -191,14 +205,18 @@ final class Services {
     case .malAnime(let id):
       return try? await anilist.media(malId: id)
     case .movie(let id):
-      // Stored media, else the snapshot of its release alert, else TMDB (PC movieMedia).
+      // Library, else stored media, else the snapshot of its release alert, else TMDB (PC libraryMedia, movieMedia).
+      if let media = LibraryStore.shared.media(tmdbId: id, type: .movie) { return media }
       return await MovieAlertsService.shared.movieMedia(tmdbId: id)
+    case .show(let id):
+      if let media = LibraryStore.shared.media(tmdbId: id, type: .tv) { return media }
+      return await tmdb.media(id: id, type: .tv)
     default:
       return nil
     }
   }
 
-  /// Settings "Clear Cache" (cache.resetCaches): API caches and the media store.
+  /// Settings "Clear Cache" (cache.resetCaches): API caches and the media store. The library is not a cache.
   func clearCaches() async {
     await DiskCache.shared.clear()
     store.clear()

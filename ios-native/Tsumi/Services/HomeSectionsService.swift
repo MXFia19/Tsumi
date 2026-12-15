@@ -154,6 +154,8 @@ struct HomeSection: Identifiable {
   /// Default variables of the section.
   let variables: SectionQuery
   let loader: (_ page: Int, _ perPage: Int, _ variables: SectionQuery) async throws -> HomeSectionPage
+  /// Row of My Lists (LibraryHomeRow): it follows the library by itself and is hidden while it is empty.
+  var library: LibraryHomeRow? = nil
 
   func load(page: Int = 1, perPage: Int = 50) async throws -> HomeSectionPage {
     try await loader(page, perPage, variables)
@@ -173,6 +175,9 @@ final class HomeSectionsService {
   /// settings.js base layout (every section the Svelte app offers by default, in order).
   static let defaultLayout: [HomeSectionSetting] = [
     HomeSectionSetting(title: "Continue Watching", sort: "UPDATED_TIME_DESC", formats: []),
+    HomeSectionSetting(title: "Continue Watching - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
+    HomeSectionSetting(title: "Watch Later - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
+    HomeSectionSetting(title: "Upcoming Episodes - Movies & Series", sort: "N/A", formats: []),
     HomeSectionSetting(title: "Anime - Trending now", sort: "N/A", formats: ["TV", "MOVIE"]),
     HomeSectionSetting(title: "Western - Trending Now", sort: "N/A", formats: ["TV", "MOVIE"]),
     HomeSectionSetting(title: "Anime - Recent Subs", sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"]),
@@ -277,6 +282,13 @@ final class HomeSectionsService {
     makeCatalog().first { $0.title == title }
   }
 
+  /// Anime lists of the AniList / MyAnimeList account (My Lists screen), whether they are on Home or not.
+  var animeLists: [HomeSection] {
+    let titles = ["Watching List", "Rewatching List", "Planning List", "Completed List", "Paused List", "Dropped List"]
+    let catalog = makeCatalog()
+    return titles.compactMap { title in catalog.first { $0.title == title && !$0.isHidden } }
+  }
+
   // MARK: - Catalog (createSections)
 
   private func setting(_ title: String) -> HomeSectionSetting? {
@@ -352,6 +364,15 @@ final class HomeSectionsService {
         let media = try await HomeSectionsService.userList(statuses, page: page, perPage: perPage, variables: variables)
         return HomeSectionPage(media: media.items, hasNextPage: media.hasNextPage)
       }))
+    }
+
+    // Movies & series of My Lists: continue watching, watch later, upcoming episodes.
+    for row in LibraryHomeRow.all {
+      var query = baseQuery(row.title, defaultSort: row.defaultSort, staticSort: row.tab == .upcoming)
+      query.western = true
+      catalog.append(HomeSection(title: row.title, kind: .media, isRSS: false, isUserList: true, isHidden: false, formats: [], variables: query, loader: { page, perPage, variables in
+        await HomeSectionsService.libraryPage(row, page: page, perPage: perPage, variables: variables)
+      }, library: row))
     }
 
     // Common sections.
@@ -436,6 +457,14 @@ final class HomeSectionsService {
   }
 
   // MARK: - Loaders
+
+  private static func libraryPage(_ row: LibraryHomeRow, page: Int, perPage: Int, variables: SectionQuery) -> HomeSectionPage {
+    let store = LibraryStore.shared
+    let entries = row.entries(Array(store.entries.values), variables: variables)
+    let start = min(max(page - 1, 0) * perPage, entries.count)
+    let end = min(start + perPage, entries.count)
+    return HomeSectionPage(media: store.medias(of: Array(entries[start..<end])), hasNextPage: end < entries.count)
+  }
 
   /// Sequels You Missed / Stories You Missed.
   private static func missed(page: Int, perPage: Int, variables: SectionQuery, sequels: Bool) async throws -> MediaPage {

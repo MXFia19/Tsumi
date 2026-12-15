@@ -46,6 +46,8 @@ struct ShellRouteDestination: View {
     switch route {
     case .catalogs:
       ShellCatalogsScreen()
+    case .library:
+      LibraryView()
     case .downloads:
       DownloadsView()
         .onAppear { ShellState.shared.downloadsOnScreen += 1 }
@@ -79,6 +81,9 @@ struct ShellMainToolbar: ToolbarContent {
       ShellDownloadsButton()
       if compact && tab == .search {
         ShellCatalogsButton()
+      }
+      if compact && tab == .home {
+        ShellLibraryButton()
       }
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -127,6 +132,19 @@ struct ShellCatalogsButton: View {
       Image(systemName: "movieclapper")
     }
     .accessibilityLabel("Catalogs")
+  }
+}
+
+/// My Lists entry on compact width (pushed on the Home stack).
+@MainActor
+struct ShellLibraryButton: View {
+  var body: some View {
+    Button {
+      ShellNavigation.openLibrary()
+    } label: {
+      Image(systemName: "books.vertical")
+    }
+    .accessibilityLabel("My Lists")
   }
 }
 

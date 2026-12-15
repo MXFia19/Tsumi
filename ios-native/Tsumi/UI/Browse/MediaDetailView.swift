@@ -49,7 +49,7 @@ final class BrowseDetailModel {
   /// list edit like the mediaCache subscription of DetailsModal.svelte. Details-only fields of the loaded copy
   /// are kept when the stored copy lacks them.
   var live: Media {
-    _ = MediaListService.shared.revision
+    BrowseMediaInfo.trackList(media)
     guard var stored = MediaStore.shared.media(media.id) else { return media }
     if stored.relations.isEmpty { stored.relations = media.relations }
     if stored.recommendations.isEmpty { stored.recommendations = media.recommendations }

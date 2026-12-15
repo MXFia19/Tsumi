@@ -7,6 +7,8 @@
   import { click } from '@/modules/click.js'
   import SmartImage from '@/components/visual/SmartImage.svelte'
   import Scoring from '@/components/Scoring.svelte'
+  import LibraryButtons from '@/components/library/LibraryButtons.svelte'
+  import { isTrackable } from '@/modules/library/library.js'
   import Helper from '@/modules/helper.js'
   import { Heart, Play, VolumeX, Volume2, ThumbsUp, ThumbsDown } from 'lucide-svelte'
   import { ELECTRON } from '@/modules/bridge.js'
@@ -100,9 +102,10 @@
           <Play class='pr-10 z-10' fill='currentColor' size='2.2rem' />
           {playButtonText}
         </button>
-        {#if Helper.isAuthorized() && typeof media.id !== 'string'}
+        {#if isTrackable(media) || (Helper.isAuthorized() && typeof media.id !== 'string')}
           <Scoring {media} previewAnime={true} />
         {/if}
+        <LibraryButtons {media} buttonClass='btn btn-square ml-10 z-1' placement='top-right' />
         {#if Helper.isAniAuth() && typeof media.id !== 'string'}
           <button class='btn btn-square ml-10 d-flex align-items-center justify-content-center shadow-none border-0 z-1' data-toggle='tooltip' data-placement='top-right' data-target-breakpoint='md' data-title={media.isFavourite ? 'Unfavourite' : 'Favourite'} use:click={toggleFavourite} disabled={!Helper.isAniAuth()}>
             <div class='favourite d-flex align-items-center justify-content-center'>

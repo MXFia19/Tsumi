@@ -45,8 +45,8 @@ struct RootView: View {
   }
 }
 
-/// Sidebar.svelte pages. Regular width (iPad): Home, Search, Schedule, Catalogs, Watch Together, Settings.
-/// Compact width (iPhone): the Navbar.svelte pages (no Catalogs tab; Catalogs is pushed from Search).
+/// Sidebar.svelte pages. Regular width (iPad): Home, Search, Schedule, Catalogs, My Lists, Watch Together, Settings.
+/// Compact width (iPhone): five tabs at most, Catalogs is pushed from Search and My Lists from Home.
 @MainActor
 struct ShellTabs: View {
   let compact: Bool
@@ -73,6 +73,9 @@ struct ShellTabs: View {
         ShellTabStack(tab: .catalogs, compact: compact) { ShellCatalogsScreen() }
           .tabItem { Label("Catalogs", systemImage: "movieclapper") }
           .tag(AppTab.catalogs)
+        ShellTabStack(tab: .library, compact: compact) { LibraryView() }
+          .tabItem { Label("My Lists", systemImage: "books.vertical") }
+          .tag(AppTab.library)
       }
       ShellTabStack(tab: .watchTogether, compact: compact) { WatchTogetherView() }
         .tabItem { Label("Watch Together", systemImage: "person.2") }

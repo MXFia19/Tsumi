@@ -3,7 +3,7 @@
   import { nowPlaying as media } from '@/components/MediaHandler.svelte'
   import { hasUnreadNotifications } from '@/modals/NotificationsModal.svelte'
   import NavbarLink from '@/components/navigation/NavbarLink.svelte'
-  import { Home, Search, Users, CalendarSearch, Settings, Bell, BellDot, ListVideo, History } from 'lucide-svelte'
+  import { Home, LibraryBig, Search, Users, CalendarSearch, Settings, Bell, BellDot, ListVideo, History } from 'lucide-svelte'
 </script>
 
 <nav class='navbar z-80 navbar-fixed-bottom d-block d-md-none border-0 bg-dark bt-10'>
@@ -16,6 +16,9 @@
     </NavbarLink>
     <NavbarLink click={() => page.navigateTo(page.SCHEDULE)} _page={page.SCHEDULE} icon='schedule' text='Schedule' let:active>
       <CalendarSearch size='3.6rem' class='flex-shrink-0 p-5 m-5 rounded' strokeWidth='2.5' color={active ? 'currentColor' : 'var(--gray-color-very-dim)'} />
+    </NavbarLink>
+    <NavbarLink click={() => page.navigateTo(page.LIBRARY)} _page={page.LIBRARY} icon='library' text='My Lists' let:active>
+      <LibraryBig size='3.6rem' class='flex-shrink-0 p-5 m-5 rounded' strokeWidth='2.5' color={active ? 'currentColor' : 'var(--gray-color-very-dim)'} />
     </NavbarLink>
     {#if $media?.media}
       {@const currentMedia = $modal[modal.ANIME_DETAILS]?.data}

@@ -2,14 +2,15 @@ import SwiftUI
 import UIKit
 
 // Settings > Trackers (common/routes/settings/tabs/TrackersTab.svelte): AniList / MyAnimeList progress (auto-complete,
-// cross-device resume through the note of the list entry, PlaybackSyncService) and the Trakt, Simkl and MDBList
-// accounts (TraktService, SimklService, MDBListService).
+// cross-device resume through the note of the list entry, PlaybackSyncService), My Lists (ShellLibrarySettings.swift) and
+// the Trakt, Simkl and MDBList accounts (TraktService, SimklService, MDBListService).
 
 @MainActor
 struct ShellTrackersSettingsView: View {
   var body: some View {
     Form {
       ShellSyncSettingsSection()
+      ShellLibrarySettingsSection()
       ShellTraktSettingsSection()
       ShellSimklSettingsSection()
       ShellMDBListSettingsSection()
@@ -26,7 +27,7 @@ struct ShellSyncSettingsSection: View {
     return Section {
       ShellSettingToggle(
         title: "Auto-Complete Episodes",
-        description: "Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.",
+        description: "Automatically marks episodes as complete when you finish watching them: on AniList or MyAnimeList for anime (you must be logged in), in My Lists for movies and series.",
         isOn: ShellBind.value(\.playerAutocomplete)
       )
       if autocomplete {
@@ -82,6 +83,7 @@ struct ShellTraktSettingsSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if trakt.isConnected {
+        ShellLibrarySyncRows(tracker: .trakt)
         ShellSettingToggle(
           title: "Scrobble to Trakt",
           description: "Tells Trakt what you are watching (shows and movies): it shows \"watching now\" on your profile, marks them watched past 80%, and saves your progress when you pause or leave the player.",
@@ -98,7 +100,7 @@ struct ShellTraktSettingsSection: View {
       Text("Trakt")
     } footer: {
       // The notice is required by the Trakt API Use Policy.
-      Text("Connect your Trakt account to scrobble the shows and movies you watch, and to resume them where you left off on another device.\nTsumi uses Trakt but is not endorsed or certified by Trakt.")
+      Text("Connect your Trakt account to scrobble the shows and movies you watch, sync your lists, and resume where you left off on another device.\nTsumi uses Trakt but is not endorsed or certified by Trakt.")
     }
   }
 
@@ -187,6 +189,7 @@ struct ShellSimklSettingsSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if simkl.isConnected {
+        ShellLibrarySyncRows(tracker: .simkl)
         ShellSettingToggle(
           title: "Scrobble to Simkl",
           description: "Tells Simkl what you are watching (shows and movies of TMDB): it shows it on your profile and marks it watched past 80%.",
@@ -202,7 +205,7 @@ struct ShellSimklSettingsSection: View {
     } header: {
       Text("Simkl")
     } footer: {
-      Text("Connect your Simkl account to scrobble the anime, shows and movies you watch: Simkl shows what you are watching and marks it watched past 80%.")
+      Text("Connect your Simkl account to scrobble the anime, shows and movies you watch, and sync your movies and series lists: Simkl shows what you are watching and marks it watched past 80%.")
     }
   }
 
@@ -305,6 +308,7 @@ struct ShellMDBListSettingsSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if mdblist.isConnected {
+        ShellLibrarySyncRows(tracker: .mdblist)
         ShellSettingToggle(
           title: "Scrobble to MDBList",
           description: "Tells MDBList what you are watching (shows and movies): it marks them watched past 80% and saves your progress when you pause or leave the player.",

@@ -2,6 +2,8 @@
   import SettingCard from '@/routes/settings/components/SettingCard.svelte'
   import ConfirmButton from '@/components/inputs/ConfirmButton.svelte'
   import ClampedNumber from '@/components/inputs/ClampedNumber.svelte'
+  import LibrarySettings from '@/routes/settings/components/LibrarySettings.svelte'
+  import LibrarySyncCard from '@/routes/settings/components/LibrarySyncCard.svelte'
   import { click } from '@/modules/click.js'
   import { toast } from 'svelte-sonner'
   import { traktStatus, traktLink, traktCancel, traktUnlink, traktOpenSignIn } from '@/modules/sync/trakt.js'
@@ -81,8 +83,8 @@
 
   const positionDescription = 'Keeps the position of the episode you are watching in the note of its AniList entry (the comments on MyAnimeList), so you can stop on one device and resume at the same second on another one.\nTsumi only adds, updates and removes its own "[Tsumi]" line: the rest of your note is never changed. The line is removed once the episode is completed. Only for titles on your list.'
   // The notice is required by the Trakt API Use Policy.
-  const traktDescription = 'Connect your Trakt account to scrobble the shows and movies you watch, and to resume them where you left off on another device.\nTsumi uses Trakt but is not endorsed or certified by Trakt.'
-  const simklDescription = 'Connect your Simkl account to scrobble the anime, shows and movies you watch: Simkl shows what you are watching and marks it watched past 80%.'
+  const traktDescription = 'Connect your Trakt account to scrobble the shows and movies you watch, sync your lists, and resume where you left off on another device.\nTsumi uses Trakt but is not endorsed or certified by Trakt.'
+  const simklDescription = 'Connect your Simkl account to scrobble the anime, shows and movies you watch, and sync your movies and series lists: Simkl shows what you are watching and marks it watched past 80%.'
   $: mdblistDescription = mdblist.signIn
     ? 'Connect your MDBList account to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\nSign in with MDBList, or use your API key (MDBList > Preferences > API Access). Your account stays on this computer, encrypted.'
     : 'Connect your MDBList account with your API key (MDBList > Preferences > API Access) to scrobble the shows and movies you watch: MDBList marks them watched past 80% and saves your progress when you pause or leave the player.\n' +
@@ -91,7 +93,7 @@
 </script>
 
 <h4 class='mb-10 font-weight-bold'>AniList & MyAnimeList</h4>
-<SettingCard title='Auto-Complete Episodes' description='Automatically marks episodes as complete on AniList or MyAnimeList when you finish watching them. You must be logged in.'>
+<SettingCard title='Auto-Complete Episodes' description='Automatically marks episodes as complete when you finish watching them: on AniList or MyAnimeList for anime (you must be logged in), in My Lists for movies and series.'>
   <div class='custom-switch'>
     <input type='checkbox' id='player-autocomplete' bind:checked={settings.playerAutocomplete} />
     <label for='player-autocomplete'>{settings.playerAutocomplete ? 'On' : 'Off'}</label>
@@ -127,6 +129,8 @@
   </div>
 </SettingCard>
 
+<LibrarySettings bind:settings />
+
 <h4 class='mb-10 font-weight-bold'>Trakt</h4>
 <SettingCard title='Trakt Account' description={traktDescription}>
   <div class='d-flex flex-column align-items-md-end mw-full'>
@@ -150,6 +154,7 @@
   </div>
 </SettingCard>
 {#if trakt.available && trakt.state === 'connected'}
+  <LibrarySyncCard tracker='trakt' name='Trakt' bind:settings />
   <SettingCard title='Scrobble to Trakt' description='Tells Trakt what you are watching (shows and movies): it shows "watching now" on your profile, marks them watched past 80%, and saves your progress when you pause or leave the player.'>
     <div class='custom-switch'>
       <input type='checkbox' id='trakt-scrobble' bind:checked={settings.traktScrobble} />
@@ -192,6 +197,7 @@
   </div>
 </SettingCard>
 {#if simkl.available && simkl.state === 'connected'}
+  <LibrarySyncCard tracker='simkl' name='Simkl' bind:settings />
   <SettingCard title='Scrobble to Simkl' description='Tells Simkl what you are watching (shows and movies of TMDB): it shows it on your profile and marks it watched past 80%.'>
     <div class='custom-switch'>
       <input type='checkbox' id='simkl-scrobble' bind:checked={settings.simklScrobble} />
@@ -241,6 +247,7 @@
   </div>
 </SettingCard>
 {#if mdblist.state === 'connected'}
+  <LibrarySyncCard tracker='mdblist' name='MDBList' bind:settings />
   <SettingCard title='Scrobble to MDBList' description='Tells MDBList what you are watching (shows and movies): it marks them watched past 80% and saves your progress when you pause or leave the player.'>
     <div class='custom-switch'>
       <input type='checkbox' id='mdblist-scrobble' bind:checked={settings.mdblistScrobble} />

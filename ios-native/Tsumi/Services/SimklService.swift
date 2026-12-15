@@ -69,7 +69,7 @@ final class SimklService {
   /// Simkl allows one POST per second.
   private static let writeSpacing: TimeInterval = 1.1
   /// Simkl locks the writes of a user for 20 s after each one.
-  private static let writeLock: TimeInterval = 21
+  nonisolated static let writeLock: TimeInterval = 21
 
   var isAvailable: Bool { !clientId.isEmpty }
   var isConnected: Bool { state == .connected }
@@ -313,7 +313,7 @@ final class SimklService {
   }
 
   /// HTTP 400 RATE_LIMIT: another write of this user less than 20 s ago.
-  private static func writeLocked(_ result: (status: Int, json: Any?)) -> Bool {
+  nonisolated static func writeLocked(_ result: (status: Int, json: Any?)) -> Bool {
     guard result.status == 400, let json = result.json as? [String: Any] else { return false }
     return ["error", "code", "message"].contains { key in
       guard let text = json.string(key)?.lowercased() else { return false }

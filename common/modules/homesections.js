@@ -28,6 +28,23 @@ export function renameHomeSection (homeSections, from, to) {
   return (homeSections || []).map(entry => entry?.[0] === from ? [to, ...entry.slice(1)] : entry)
 }
 
+/** Rows of the movies & series library (modules/library/sections.js), each hidden while it is empty. */
+export const LIBRARY_ROWS = ['Continue Watching - Movies & Series', 'Watch Later - Movies & Series', 'Upcoming Episodes - Movies & Series']
+
+/** Entries of the library rows for the home layout. */
+export const libraryRows = () => [[LIBRARY_ROWS[0], 'UPDATED_TIME_DESC', []], [LIBRARY_ROWS[1], 'UPDATED_TIME_DESC', []], [LIBRARY_ROWS[2], 'N/A', []]]
+
+/**
+ * A home layout saved before the library existed, with its rows after "Continue Watching" (first when it was removed).
+ * @param {Array<[string, ...any[]]>} homeSections
+ */
+export function withLibraryRows (homeSections) {
+  const sections = homeSections || []
+  const missing = libraryRows().filter(([title]) => !sections.some(entry => entry?.[0] === title))
+  const index = sections.findIndex(entry => entry?.[0] === 'Continue Watching') + 1
+  return [...sections.slice(0, index), ...missing, ...sections.slice(index)]
+}
+
 /**
  * The home layout without a section (a deleted custom section).
  * @param {Array<[string, ...any[]]>} homeSections

@@ -42,7 +42,7 @@ export function backdrop (media) {
 
 /** The episode the Watch button plays: the one after the progress of the list entry. */
 export function nextEpisode (media) {
-  if (!media || typeof media.id === 'string') return 1
+  if (!media || media.format === 'MOVIE') return 1
   const entry = media.mediaListEntry
   if (!entry?.progress) return 1
   if (entry.status === 'COMPLETED') return 1
@@ -53,8 +53,9 @@ export function nextEpisode (media) {
 /** "Watch", "Watch episode 4", "Watch again" */
 export function watchLabel (media) {
   if (!media) return 'Watch'
-  if (media.format === 'MOVIE' || typeof media.id === 'string') return 'Watch'
   const entry = media.mediaListEntry
+  // A series of TMDB has its progress in the library of this TV, once started (modules/library).
+  if (media.format === 'MOVIE' || (typeof media.id === 'string' && !entry?.progress)) return 'Watch'
   if (entry?.status === 'COMPLETED' && entry.progress) return 'Watch again'
   return `Watch episode ${nextEpisode(media)}`
 }

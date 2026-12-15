@@ -16,7 +16,7 @@ enum ShellHomeSectionCatalog {
     ShellOption("ONA", "ONA")
   ]
 
-  private static let listTitles = ["Continue Watching", "Watching List", "Rewatching List", "Completed List", "Paused List", "Planning List", "Dropped List"]
+  private static let listTitles = ["Continue Watching", "Watching List", "Rewatching List", "Completed List", "Paused List", "Planning List", "Dropped List", "Watch Later"]
 
   /// Sort options of a row (user list sorts only for the list sections).
   static func sortOptions(for title: String) -> [ShellOption] {
@@ -30,7 +30,7 @@ enum ShellHomeSectionCatalog {
     let lower = title.lowercased()
     guard listTitles.contains(where: { lower.contains($0.lowercased()) }) else { return options }
     let completed = lower.contains("completed list")
-    let planning = lower.contains("planning list")
+    let planning = lower.contains("planning list") || lower.contains("watch later")
     let dropped = lower.contains("dropped list")
     if completed { options.append(ShellOption("FINISHED_ON_DESC", "Completed Date")) }
     if !planning { options.append(ShellOption("STARTED_ON_DESC", "Start Date")) }
@@ -59,6 +59,7 @@ enum ShellHomeSectionCatalog {
     if values.customSections.contains(where: { $0.title == title }) {
       return HomeSectionSetting(title: title, sort: "TRENDING_DESC", formats: ["TV", "MOVIE"])
     }
+    if let row = HomeSectionSetting.libraryRows.first(where: { $0.title == title }) { return row }
     switch title {
     case "Anime - Recent Dubs", "Anime - Recent Subs":
       return HomeSectionSetting(title: title, sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"])

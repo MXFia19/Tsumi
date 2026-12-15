@@ -60,7 +60,7 @@ export function traktOpenSignIn () {
  * @param {any} [body]
  * @returns {Promise<{ status: number, data: any } | null>}
  */
-async function request (method, path, body) {
+export async function traktRequest (method, path, body) {
   if (!canInvoke || !traktConnected()) return null
   try {
     return await IPC.invoke('trakt:request', { method, path, body })
@@ -78,7 +78,7 @@ async function request (method, path, body) {
 export function getTraktPlayback (fresh = false) {
   if (!traktConnected()) return Promise.resolve([])
   if (!fresh && playbackCache && Date.now() - playbackCache.at < 60_000) return playbackCache.promise
-  const promise = request('GET', '/sync/playback').then(res => {
+  const promise = traktRequest('GET', '/sync/playback').then(res => {
     const items = res?.status === 200 && Array.isArray(res.data) ? res.data : []
     return items.sort((a, b) => Date.parse(b.paused_at) - Date.parse(a.paused_at))
   })
@@ -210,7 +210,7 @@ export function matchesTarget (item, target) {
  * @param {number} progress 0-100
  */
 export async function scrobble (action, target, progress) {
-  const res = await request('POST', `/scrobble/${action}`, { ...target, progress: Math.min(100, Math.max(0, Number(progress) || 0)) })
+  const res = await traktRequest('POST', `/scrobble/${action}`, { ...target, progress: Math.min(100, Math.max(0, Number(progress) || 0)) })
   if (action !== 'start') playbackCache = null
   if (res && res.status >= 400 && res.status !== 409) debug(`Trakt scrobble ${action} returned ${res.status}`)
   return res

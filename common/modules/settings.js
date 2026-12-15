@@ -1,6 +1,7 @@
 import { cache, caches } from '@/modules/cache.js'
 import { writable } from 'simple-store-svelte'
 import { defaults } from '@/modules/util.js'
+import { libraryRows, withLibraryRows } from '@/modules/homesections.js'
 import { toast } from 'svelte-sonner'
 import { IPC } from '@/modules/bridge.js'
 import Debug from 'debug'
@@ -20,11 +21,14 @@ try {
 }
 
 function setDefaults () {
+  // A home layout of a version without the movies & series library gets its rows, once: they can then be removed.
+  if (storedSettings.homeSections && !storedSettings.homeLibraryRows) storedSettings = { ...storedSettings, homeSections: withLibraryRows(storedSettings.homeSections), homeLibraryRows: true }
   const dynamicCustom = (storedSettings.customSections || defaults.customSections).map(([title]) => [title, 'TRENDING_DESC', ['TV', 'MOVIE']])
   const dynamicWestern = (storedSettings.westernSections || defaults.westernSections).map(([title]) => [title, 'N/A', ['TV', 'MOVIE']])
 
   const baseLayout = [
     ['Continue Watching', 'UPDATED_TIME_DESC', []],
+    ...libraryRows(),
     ['Anime - Trending now', 'N/A', ['TV', 'MOVIE']],
     dynamicWestern.find(s => s[0] === 'Western - Trending Now') || ['Western - Trending Now', 'N/A', ['TV', 'MOVIE']],
     ['Anime - Recent Subs', 'N/A', ['TV', 'MOVIE', 'OVA', 'ONA']],

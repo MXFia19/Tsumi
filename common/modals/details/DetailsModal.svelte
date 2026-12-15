@@ -14,6 +14,10 @@
   import EpisodeList from '@/modals/details/components/EpisodeList.svelte'
   import ToggleList from '@/modals/details/components/ToggleList.svelte'
   import Scoring from '@/components/Scoring.svelte'
+  import LibraryButtons from '@/components/library/LibraryButtons.svelte'
+  import { entryOf, episodeToPlay, isTrackable } from '@/modules/library/library.js'
+  import { library } from '@/modules/library/store.js'
+  import { episodeLabel, nextEpisode } from '@/modules/library/logic.js'
   import TrailerModal from '@/modals/TrailerModal.svelte'
   import SmartImage from '@/components/visual/SmartImage.svelte'
   import AudioLabel from '@/components/AudioLabel.svelte'
@@ -37,10 +41,16 @@
   $: view = $modal[modal.ANIME_DETAILS]?.data
 
   /** Watch Together "Add to Watch Together queue": the episode "Watch Now" would play. */
-  function addToW2GQueue (media) {
+  async function addToW2GQueue (media) {
     if (!media) return
+    if (isTrackable(media)) {
+      const entry = entryOf(media)
+      // A completed title is not started over by adding it to the queue.
+      const episode = entry?.status && entry.status !== 'COMPLETED' ? await episodeToPlay(media) : 1
+      return toast('Watch Together', { description: queueResultText(queueEpisode(media, episode, anilistClient.title(media))) })
+    }
     const { status, progress } = media.mediaListEntry || {}
-    const next = typeof media.id !== 'string' && progress && status !== 'COMPLETED' ? progress + 1 : 1
+    const next = progress && status !== 'COMPLETED' ? progress + 1 : 1
     const max = getMediaMaxEp(media, true)
     const result = queueEpisode(media, { number: max ? Math.min(max, next) : next }, anilistClient.title(media))
     toast('Watch Together', { description: queueResultText(result) })
@@ -207,20 +217,21 @@
     if (media.status === 'NOT_YET_RELEASED' && !media.isTmdb) return
     playMedia(media)
   }
-  function getPlayButtonText (media) {
+  function getPlayButtonText (media, entries) {
     if (media?.mediaListEntry) {
       const { status, progress } = media.mediaListEntry
       if (progress) {
         if (status === 'COMPLETED') {
           return 'Rewatch Now'
         } else {
-          return 'Continue Now'
+          const entry = entryOf(media, entries)
+          return entry?.seasons?.length ? `Continue ${episodeLabel(entry, nextEpisode(entry))}` : 'Continue Now'
         }
       }
     }
     return 'Watch Now'
   }
-  $: playButtonText = getPlayButtonText(media)
+  $: playButtonText = getPlayButtonText(media, $library)
   function toggleFavourite () {
     media.isFavourite = anilistClient.favourite({ id: media.id })
   }
@@ -506,9 +517,10 @@
                       </button>
                     {/if}
                     <DownloadNextButton {media} />
-                    {#if Helper.isAuthorized() && typeof staticMedia.id !== 'string'}
+                    {#if isTrackable(staticMedia) || (Helper.isAuthorized() && typeof staticMedia.id !== 'string')}
                       <Scoring class='mr-10 ' {media} viewAnime={true} />
                     {/if}
+                    <LibraryButtons media={staticMedia} buttonClass='btn bg-dark-light btn-lg btn-square mr-10' />
                     {#if Helper.isAniAuth() && typeof staticMedia.id !== 'string'}
                       <button
                         class='btn bg-dark-light btn-lg btn-square d-flex align-items-center justify-content-center shadow-none border-0 mr-10'

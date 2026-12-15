@@ -198,6 +198,13 @@ final class MediaStore: @unchecked Sendable {
         current.media = persisted.media
         current.extras = persisted.extras
         current.touched = persisted.touched
+        // The library may have changed after the last save of this store.
+        for key in Array(current.media.keys) where current.media[key]?.source == .tmdb {
+          if var media = current.media[key] {
+            LibraryOverlay.apply(to: &media)
+            current.media[key] = media
+          }
+        }
       }
     }
   }
@@ -247,6 +254,7 @@ final class MediaStore: @unchecked Sendable {
       var changed = false
       for var incoming in items {
         ServiceListOverlay.apply(to: &incoming, extras: nil)
+        LibraryOverlay.apply(to: &incoming)
         if let existing = current.media[incoming.id] {
           if !overwrite {
             result.append(existing)
@@ -347,10 +355,26 @@ final class MediaStore: @unchecked Sendable {
     scheduleSave()
   }
 
-  /// Removes every list entry and favourite flag (account switch / logout: they belonged to the previous user).
+  /// The library entries of `keys` changed (LibraryStore): the stored movies and shows get their new list entry.
+  func applyLibrary(keys: [String]) {
+    state.update { current in
+      for key in keys {
+        // "movie-603" in the library is "tmdb-movie-603" here.
+        let id = "tmdb-\(key)"
+        guard var media = current.media[id] else { continue }
+        LibraryOverlay.apply(to: &media)
+        current.media[id] = media
+        current.touched[id] = Date()
+      }
+    }
+    scheduleSave()
+  }
+
+  /// Removes every list entry and favourite flag (account switch / logout: they belonged to the previous user). The
+  /// movies and shows keep theirs: the library belongs to the device.
   func clearListEntries() {
     state.update { current in
-      for key in Array(current.media.keys) {
+      for key in Array(current.media.keys) where current.media[key]?.source != .tmdb {
         current.media[key]?.listEntry = nil
       }
       for key in Array(current.extras.keys) {

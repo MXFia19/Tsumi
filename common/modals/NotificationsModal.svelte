@@ -174,7 +174,7 @@
     close()
     // A movie release opens its details (it may only be in theaters).
     if (view || notification.release) {
-      window.dispatchEvent(new CustomEvent('open-anime', { detail: { id: notification.id } }))
+      window.dispatchEvent(new CustomEvent('open-anime', { detail: { id: notification.id, format: notification.format } }))
     } else {
       window.dispatchEvent(new CustomEvent('play-anime', { detail: { id: notification.id, episode: notification.episode, direct: true } }))
     }
@@ -289,7 +289,11 @@
             <div class='d-flex justify-content-between align-items-center mt-5'>
               <p class='font-size-10 text-muted my-0'>{since(new Date(notification.timestamp * 1000))}</p>
               <div>
-                {#if notification.release}
+                {#if notification.release === 'episode'}
+                  <!-- New episode of a series of the library (modules/library/library.js). -->
+                  <span class='badge text-dark bg-undenary mr-5'>Series</span>
+                  <span class='badge text-dark bg-duodenary'>New Episode</span>
+                {:else if notification.release}
                   <span class='badge text-dark bg-undenary mr-5'>Movie</span>
                   <span class='badge text-dark bg-duodenary'>{RELEASE_BADGES[notification.release] || 'Release'}</span>
                 {:else}

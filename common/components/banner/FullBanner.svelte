@@ -10,6 +10,8 @@
   import SmartImage from '@/components/visual/SmartImage.svelte'
   import AudioLabel from '@/components/AudioLabel.svelte'
   import Scoring from '@/components/Scoring.svelte'
+  import LibraryButtons from '@/components/library/LibraryButtons.svelte'
+  import { isTrackable } from '@/modules/library/library.js'
   import { VERSION } from '@/modules/bridge.js'
   import Helper from '@/modules/helper.js'
   import { Play, Heart } from 'lucide-svelte'
@@ -208,9 +210,10 @@
       >
         <span>View Details</span>
       </button>
-      {#if Helper.isAuthorized() && typeof current.id !== 'string'}
+      {#if isTrackable(current) || (Helper.isAuthorized() && typeof current.id !== 'string')}
         <Scoring media={current} />
       {/if}
+      <LibraryButtons media={current} />
       {#if Helper.isAniAuth() && typeof current.id !== 'string'}
         <button
           class='btn bg-dark-light btn-square ml-10 d-flex align-items-center justify-content-center shadow-none border-0'

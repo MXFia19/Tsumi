@@ -4,6 +4,7 @@
   import WatchTogetherPage from '@/routes/w2g/WatchTogetherPage.svelte'
   import SchedulePage from '@/routes/SchedulePage.svelte'
   import CatalogPage from '@/routes/catalogs/CatalogPage.svelte'
+  import LibraryPage from '@/routes/library/LibraryPage.svelte'
   import DownloadsPage from '@/routes/downloads/DownloadsPage.svelte'
   import { isMobile, isSuperSmall } from '@/components/Miniplayer.svelte'
   import SearchPage from '@/routes/search/SearchPage.svelte'
@@ -51,6 +52,8 @@
   <SchedulePage />
 {:else if $page === page.CATALOGS}
   <CatalogPage />
+{:else if $page === page.LIBRARY}
+  <LibraryPage />
 {:else if $page === page.WATCH_TOGETHER}
   <WatchTogetherPage />
 {:else if $page === page.DOWNLOADS}

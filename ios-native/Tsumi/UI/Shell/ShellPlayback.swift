@@ -27,6 +27,10 @@ enum ShellPlayback {
   /// anime.js playMedia: start from the list progress (zero episode aware, completed → rewatch).
   static func playMedia(_ media: Media) async {
     if media.status == .notYetReleased && media.source == .anilist { return }
+    if LibraryStore.isTrackable(media) {
+      play(media, episode: await LibraryStore.shared.episodeToPlay(media))
+      return
+    }
     let episode = await MediaListService.shared.startEpisode(for: media)
     play(media, number: episode)
   }
@@ -44,6 +48,11 @@ enum ShellPlayback {
   static func playNotification(_ notification: MediaNotification) async {
     guard let media = await ShellNotificationMedia.resolve(notification, direct: true) else { return }
     if let episode = notification.episode, episode != 0 {
+      if notification.release != nil {
+        // New episode of My Lists, counted across the seasons.
+        play(media, episode: await LibraryStore.episodeRef(LibraryStore.shared.entry(of: media), episode))
+        return
+      }
       play(media, number: episode)
       return
     }
@@ -498,6 +507,12 @@ enum ShellNotificationMedia {
       guard direct else { return nil }
       return await MovieAlertsService.shared.movieMedia(tmdbId: movieId)
     }
+    if let showId = MediaNotification.tmdbShowId(notification.mediaKey) {
+      // Show of My Lists (new episodes).
+      if let media = LibraryStore.shared.media(tmdbId: showId, type: .tv) { return media }
+      guard direct else { return nil }
+      return await TMDBService.shared.media(id: showId, type: .tv)
+    }
     guard notification.mediaKey.hasPrefix("al-"), notification.mediaId > 0 else { return nil }
     if direct {
       return try? await AniListService.shared.media(id: notification.mediaId)
@@ -505,8 +520,8 @@ enum ShellNotificationMedia {
     return await AniListService.shared.requestMedia(id: notification.mediaId)
   }
 
-  /// A release notification whose movie could not be opened (PC handleAnime toast).
-  static func movieFailed() {
-    ServiceMessages.shared.post(.error, "Could not open this movie", "TMDB did not answer, try again later.")
+  /// A movie or a series of TMDB that could not be opened (PC handleAnime toast).
+  static func titleFailed() {
+    ServiceMessages.shared.post(.error, "Could not open this title", "TMDB did not answer, try again later.")
   }
 }

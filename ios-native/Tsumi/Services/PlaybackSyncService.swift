@@ -115,6 +115,9 @@ final class PlaybackSyncService {
   }
   """
 
+  /// Title and episode in the player, nil when there is none (session.js `playbackSync.item`).
+  var playingItem: (media: Media, episode: Int)? { session?.playing }
+
   private init() {
     NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated {
@@ -465,6 +468,9 @@ final class PlaybackSyncSession {
   }
 
   var hasPendingWork: Bool { item != nil }
+
+  /// What the player shows, nil once it left (LibrarySync).
+  var playing: (media: Media, episode: Int)? { item.map { (media: $0.media, episode: $0.episode.number) } }
 
   private static func key(_ media: Media, _ episode: EpisodeRef) -> String {
     "\(media.id):\(episode.number)"

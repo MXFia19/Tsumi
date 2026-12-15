@@ -39,7 +39,7 @@
     <SmallCardSk />
   {:then data}
     {#if data}
-      <SmallCard {data} {variables} />
+      <SmallCard {data} {variables} type={card.label ?? null} />
     {/if}
   {/await}
 

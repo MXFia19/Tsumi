@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Notifications modal (common/modals/NotificationsModal.svelte): search filter, list with hero image,
-// cover, title, message, time, badges (Announcement / Movie / Delayed / Episode / Batch / Season,
+// cover, title, message, time, badges (Announcement / Movie / Series / Delayed / Episode / Batch / Season,
 // Dub / Sub), list status border, play and read buttons, "behind" prompt ("Continue Anyway?"), long press
 // = right click (view details), mark all as read / unread, empty states. Opening it marks the watched
 // episodes as read; the order is the one of the moment it opened (re-sorted on the next opening).
@@ -148,7 +148,7 @@ struct NotificationsView: View {
   }
 
   /// Click: the "behind" prompt first, then onclick(notification) (close + play). A movie release alert opens
-  /// the movie details instead (nothing to play yet).
+  /// the movie details instead (nothing to play yet), a new episode of My Lists those of the series.
   private func tap(_ notification: MediaNotification, behind: Bool) {
     if notification.release != nil {
       viewDetails(notification)
@@ -181,8 +181,8 @@ struct NotificationsView: View {
     Task { @MainActor in
       if let media = await ShellNotificationMedia.resolve(notification, direct: true) {
         ShellNavigation.openDetails(media)
-      } else if MediaNotification.tmdbMovieId(notification.mediaKey) != nil {
-        ShellNotificationMedia.movieFailed()
+      } else if notification.release != nil {
+        ShellNotificationMedia.titleFailed()
       }
     }
   }
@@ -423,6 +423,10 @@ struct ShellNotificationBadges: View {
         } else {
           badge("Digital", ShellPalette.current, dark: true)
         }
+      } else if notification.release == MediaNotification.episodeRelease {
+        // New episode of a series of My Lists (LibraryStore).
+        badge("Series", ShellPalette.badgeEpisode, dark: true)
+        badge("New Episode", ShellPalette.current, dark: true)
       } else {
         standardBadges
       }

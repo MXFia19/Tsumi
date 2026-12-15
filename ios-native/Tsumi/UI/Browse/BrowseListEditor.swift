@@ -22,8 +22,22 @@ struct BrowseListEditorButton: View {
         .background(BrowsePalette.cardStrong, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     .accessibilityLabel("List Editor")
-    .disabled(!ProfilesService.shared.isAuthorized)
+    .disabled(!BrowseMediaInfo.canEditList(media))
     .sheet(isPresented: $showEditor) {
+      BrowseListEditorSheet(media: media)
+    }
+  }
+}
+
+/// The list editor of a media: My Lists for the movies and series of TMDB, AniList / MyAnimeList for anime.
+@MainActor
+struct BrowseListEditorSheet: View {
+  let media: Media
+
+  var body: some View {
+    if LibraryStore.isTrackable(media) {
+      LibraryListEditor(media: media)
+    } else {
       BrowseListEditor(media: media)
     }
   }

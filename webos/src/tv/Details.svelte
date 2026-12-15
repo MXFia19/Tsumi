@@ -21,6 +21,7 @@
   import { settings } from '@/modules/settings.js'
   import { hidesEpisode, hidesMedia, SPOILER_TEXT } from '@/modules/spoilers.js'
   import { state as w2gState, queueEpisode, queueResultText } from '@/routes/w2g/components/session.js'
+  import { isTrackable, toggleWatchLater, episodeToPlay } from '@/modules/library/library.js'
   import { row, rows } from './focus.js'
   import { title, plain, facts, backdrop, poster, watchLabel, nextEpisode } from './media.js'
 
@@ -33,7 +34,10 @@
   $: isTmdb = !!(current?.isTmdb || typeof current?.id === 'string')
   $: progress = liveAnimeProgress(current?.id)
   $: watched = current?.mediaListEntry?.progress || 0
-  $: canAdd = !isTmdb && !current?.mediaListEntry && Helper.isAuthorized()
+  // Movies and series of TMDB are kept in the library of this TV (modules/library).
+  $: tracked = isTrackable(current)
+  $: planned = tracked && current?.mediaListEntry?.status === 'PLANNING'
+  $: canAdd = !current?.mediaListEntry && (tracked || (!isTmdb && Helper.isAuthorized()))
 
   let episodes = []
   let loading = true
@@ -99,13 +103,18 @@
   }
 
   async function addToList () {
-    await setStatus('PLANNING', {}, current)
+    if (tracked) toggleWatchLater(current)
+    else await setStatus('PLANNING', {}, current)
   }
 
   /** Watch Together: the episode Watch would play, in Up next (modals/details/DetailsModal.svelte addToW2GQueue). */
-  function addToQueue () {
+  async function addToQueue () {
     const { status, progress } = current?.mediaListEntry || {}
-    const next = typeof current.id !== 'string' && progress && status !== 'COMPLETED' ? progress + 1 : 1
+    if (tracked) {
+      const episode = status && status !== 'COMPLETED' ? await episodeToPlay(current) : 1
+      return toast('Watch Together', { description: queueResultText(queueEpisode(current, episode, title(current))) })
+    }
+    const next = progress && status !== 'COMPLETED' ? progress + 1 : 1
     const max = getMediaMaxEp(current, true)
     toast('Watch Together', { description: queueResultText(queueEpisode(current, { number: max ? Math.min(max, next) : next }, title(current))) })
   }
@@ -129,7 +138,9 @@
         <div class='buttons' data-row use:row>
           <div class='button primary' data-item data-autofocus use:click={() => playMedia(current)}><Play size='3rem' fill='currentColor' /><span>{watchLabel(current)}</span></div>
           {#if canAdd}
-            <div class='button' data-item use:click={addToList}><Plus size='3rem' /><span>Add to my list</span></div>
+            <div class='button' data-item use:click={addToList}><Plus size='3rem' /><span>{tracked ? 'Watch later' : 'Add to my list'}</span></div>
+          {:else if planned}
+            <div class='button' data-item use:click={addToList}><Check size='3rem' /><span>In Watch later</span></div>
           {:else if current?.mediaListEntry}
             <div class='button quiet'><Check size='3rem' /><span>On your list{watched ? ` · ${watched}${current.episodes ? ` / ${current.episodes}` : ''}` : ''}</span></div>
           {/if}
@@ -158,10 +169,10 @@
           {#each shownEpisodes as episode (episode.number)}
             {@const hideImage = hidesEpisode('episodeImage', current, episode.number, $settings)}
             {@const shownTitle = hidesEpisode('episodeTitle', current, episode.number, $settings) ? null : episode.title}
-            <div class='episode' class:seen={!isTmdb && episode.number <= watched} data-item data-last={episode.number === nextEpisode(current) ? 'true' : undefined}
+            <div class='episode' class:seen={episode.number <= watched} data-item data-last={episode.number === nextEpisode(current) ? 'true' : undefined}
               use:click={() => playAnime(current, episode.play)}>
               <div class='thumb' style:background-image={(!hideImage && episode.image) || backdrop(current) ? `url("${(!hideImage && episode.image) || backdrop(current)}")` : 'none'}>
-                {#if !isTmdb && episode.number <= watched}<div class='badge'><Check size='2.4rem' strokeWidth='3' /></div>{/if}
+                {#if episode.number <= watched}<div class='badge'><Check size='2.4rem' strokeWidth='3' /></div>{/if}
                 {#if $progress?.[episode.number] && !(episode.number <= watched)}<div class='bar'><div style:width='{Math.min($progress[episode.number], 100)}%'></div></div>{/if}
               </div>
               <div class='number'>Episode {episode.number}</div>

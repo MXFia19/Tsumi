@@ -1795,7 +1795,8 @@ final class PlayerController {
     guard total > 0, currentTime > 0, currentTime >= total * threshold else { return }
     let media = session.media
     let episodeAired = (media.nextAiring?.episode ?? 0) >= session.episode.number
-    guard media.episodes != nil || episodeAired || media.isMovie else { return }
+    // The episode count of a TMDB show can be unknown: its list (LibraryStore) does not need it.
+    guard media.episodes != nil || episodeAired || media.isMovie || media.source == .tmdb else { return }
     completed = true
     onAutocomplete?(media, session.episode)
   }

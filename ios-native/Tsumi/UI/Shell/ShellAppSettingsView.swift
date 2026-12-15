@@ -282,6 +282,9 @@ enum ShellSettingsTransfer {
     if root["homeSections"] == nil {
       // scopedDefaults of settings.js: the full default layout.
       values.homeSections = ShellSettingsDefaults.svelteLayout(values)
+    } else if root[SettingsValues.CodingKeys.homeLibraryRows.stringValue] == nil {
+      // Settings of a version without My Lists: its home rows are added, as at launch.
+      values.homeSections = HomeSectionSetting.withLibraryRows(values.homeSections)
     }
     AppSettings.shared.values = values
     if let cards = root[cardsKey] as? String, let mode = BrowseCardMode(rawValue: cards) {

@@ -7,6 +7,8 @@ enum AppTab: String, Hashable, CaseIterable {
   case search
   case schedule
   case catalogs
+  /// My Lists. A tab on regular width only (ShellNavigation.normalize).
+  case library
   case watchTogether
   case settings
 }

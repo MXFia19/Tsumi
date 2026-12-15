@@ -4,6 +4,7 @@ import { anilistClient } from '@/modules/anilist.js'
 import { releaseRegions, movieReleaseNodes, MOVIE_WINDOW_DAYS } from '@/modules/schedule/movies.js'
 import { TTL, expiresIn, tmdbDetailsTtl, tmdbSeasonTtl, isTmdbCopy } from '@/modules/cachepolicy.js'
 import { toLocalDate } from '@/modules/dates.js'
+import { ANIMAP_URL, ANIME_LISTS_URL, animeListEntries } from '@/modules/animemap.js'
 import { status } from '@/modules/networking.js'
 import Debug from 'debug'
 const debug = Debug('ui:tmdb')
@@ -78,6 +79,7 @@ class TMDBClient {
 
   rateLimitPromise = null
   animeMap = []
+  mapAskedAt = 0
   tmdbToAnilist = {}
   anilistToTmdb = {}
 
@@ -119,11 +121,26 @@ class TMDBClient {
     return null
   }
 
+  /** The anime map, asked again when it could not be loaded (at most once a minute). @returns {Promise<boolean>} loaded */
+  async animeMapLoaded () {
+    await this.mapPromise
+    if (!this.animeMap.length && Date.now() - this.mapAskedAt > 60_000) await (this.mapPromise = this.fetchAnimeMap())
+    return this.animeMap.length > 0
+  }
+
   async fetchAnimeMap () {
     debug('Fetching TMDB/TVDB to Anilist mappings...')
+    this.mapAskedAt = Date.now()
     try {
-      const res = await fetch('https://animap.s0n1c.ca/mappings/all')
-      const json = await res.json()
+      const read = async (url) => {
+        const res = await fetch(url)
+        if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`)
+        return res.json()
+      }
+      const json = await read(ANIMAP_URL).catch(error => {
+        debug('animap is down, reading the anime list of Fribb', error)
+        return read(ANIME_LISTS_URL).then(animeListEntries)
+      })
       if (json && typeof json === 'object') {
         const arr = Object.values(json)
         this.animeMap = arr

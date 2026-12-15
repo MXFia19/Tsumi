@@ -17,6 +17,8 @@
 
   export let lastEpisode = false
   export let opts
+  /** Opens the whole list, instead of the search page with the titles of the row. @type {(() => void) | null} */
+  export let seeAll = null
 
   let visibleLength = 0
   const preview = opts.preview
@@ -32,6 +34,7 @@
   }
 
   function _click () {
+    if (seeAll) return seeAll()
     $search = { ...opts.variables, load: opts.load, title: opts.title, clearNext: true }
     page.navigateTo(page.SEARCH)
   }

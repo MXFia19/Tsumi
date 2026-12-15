@@ -45,6 +45,8 @@ struct ShellMediaItem: Identifiable, Hashable {
 enum ShellRoute: Hashable {
   /// Catalogs on compact width, where it is not a tab (the mobile Navbar.svelte has no Catalogs entry).
   case catalogs
+  /// My Lists on compact width, where it is not a tab, pushed on the Home stack.
+  case library
   /// Offline downloads (toolbar button / offline banner), pushed on the current tab.
   case downloads
   /// Page of a Sora module result opened as it is (no AniList / TMDB match), pushed on the Search stack.
@@ -191,13 +193,41 @@ enum ShellNavigation {
     showTab(.settings)
   }
 
-  /// Catalogs is a tab on regular width only; on compact width it is pushed on the Search stack.
+  /// Width of the tab view (ShellTabs): Catalogs and My Lists are not tabs on a compact one.
+  private static var isCompact = true
+
+  /// Catalogs and My Lists are tabs on regular width only; on compact width they are pushed on the Search and the Home
+  /// stack.
   static func normalize(tab: AppTab, compact: Bool) {
-    guard compact, tab == .catalogs else { return }
+    isCompact = compact
+    guard compact else { return }
+    if tab == .library {
+      pushLibrary()
+      AppRouter.shared.selectedTab = .home
+      return
+    }
+    guard tab == .catalogs else { return }
     var path = NavigationPath()
     path.append(ShellRoute.catalogs)
     ShellState.shared.setPath(path, for: .search)
     AppRouter.shared.selectedTab = .search
+  }
+
+  private static func pushLibrary() {
+    var path = NavigationPath()
+    path.append(ShellRoute.library)
+    ShellState.shared.setPath(path, for: .home)
+  }
+
+  /// My Lists, optionally on one of its lists ("see all" of a home row).
+  static func openLibrary(_ filter: LibraryViewFilter? = nil) {
+    if let filter { LibraryViewState.shared.filter = filter }
+    if isCompact {
+      pushLibrary()
+      showTab(.home)
+    } else {
+      showTab(.library)
+    }
   }
 
   /// Runs `action` after the root sheets are closed (NotificationsModal onclick: close() then dispatch).
@@ -277,7 +307,7 @@ enum ShellNavigation {
 }
 
 /// Deep links: capacitor/src/main/protocol.js and electron/src/main/protocol.js protocolMap,
-/// plus notification taps (tsumi://anime/<id>, tsumi://movie/<tmdbId>).
+/// plus notification taps (tsumi://anime/<id>, tsumi://movie/<tmdbId>, tsumi://show/<tmdbId>).
 @MainActor
 enum ShellDeepLinks {
   static func handle(_ url: URL) {
@@ -309,20 +339,24 @@ enum ShellDeepLinks {
 
   static func route(_ link: TsumiDeepLink) async {
     switch link {
-    case .anime, .malAnime, .movie, .play, .schedule:
+    case .anime, .malAnime, .movie, .show, .play, .schedule:
       // What these open would not show over a screen's own sheet.
       await ShellNavigation.dismissLocalSheets()
     case .watchTogether, .loginCallback:
       break
     }
     switch link {
-    case .anime, .malAnime, .movie:
-      // App.svelte handleAnime: searchIDSingle by id / idMal (TMDB details for a movie), then open the details.
+    case .anime, .malAnime:
+      // App.svelte handleAnime: searchIDSingle by id / idMal, then open the details.
       if let media = await Services.shared.media(for: link) {
         ShellNavigation.openDetails(media)
-      } else if case .movie = link {
-        // Nothing stored or kept for the movie and TMDB did not answer: what is open stays open.
-        ShellNotificationMedia.movieFailed()
+      }
+    case .movie, .show:
+      if let media = await Services.shared.media(for: link) {
+        ShellNavigation.openDetails(media)
+      } else {
+        // Nothing stored or kept for the title and TMDB did not answer: what is open stays open.
+        ShellNotificationMedia.titleFailed()
       }
     case .play:
       // protocol `search`: play-anime(id) → DetailsModal handlePlay(id).

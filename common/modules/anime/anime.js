@@ -14,6 +14,7 @@ import { settings } from '@/modules/settings.js'
 import { cache, caches } from '@/modules/cache.js'
 import { status } from '@/modules/networking.js'
 import Helper from '@/modules/helper.js'
+import { isTrackable, episodeToPlay } from '@/modules/library/library.js'
 import { constructChapters } from '@/modules/anime/chapters.js'
 import { mappingTtl, retryDelay } from '@/modules/cachepolicy.js'
 import { localDateTimeString } from '@/modules/dates.js'
@@ -696,7 +697,8 @@ export const tagList = [
 
 export async function playMedia (media) {
   if (typeof media.id === 'string') {
-    playAnime(media, 1)
+    // Movies and series of TMDB: where the library is at (modules/library).
+    playAnime(media, isTrackable(media) ? await episodeToPlay(media) : 1)
     media = null
     return
   }

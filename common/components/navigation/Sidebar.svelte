@@ -12,7 +12,7 @@
   import { ELECTRON, VERSION } from '@/modules/bridge.js'
   import SidebarLink from '@/components/navigation/SidebarLink.svelte'
   import { downloads, downloadsSupported } from '@/modules/downloads/downloads.js'
-  import { CalendarSearch, Clapperboard, CloudDownload, Home, Search, ListVideo, History, LogIn, Settings, Users, Bell, BellDot, ArrowDownToLine } from 'lucide-svelte'
+  import { CalendarSearch, Clapperboard, CloudDownload, Home, LibraryBig, Search, ListVideo, History, LogIn, Settings, Users, Bell, BellDot, ArrowDownToLine } from 'lucide-svelte'
   const btnSize = !SUPPORTS.isAndroid ? '3.1rem' : '3.6rem'
   let _status = status.value
   $: statusTransition = false
@@ -107,6 +107,20 @@
       let:active
     >
       <Clapperboard
+        size={btnSize}
+        class='flex-shrink-0 p-5 m-5 rounded'
+        strokeWidth='2.5'
+        color={active ? 'currentColor' : 'var(--gray-color-very-dim)'}
+      />
+    </SidebarLink>
+    <SidebarLink
+      click={() => page.navigateTo(page.LIBRARY)}
+      _page={page.LIBRARY}
+      icon='library'
+      text='My Lists'
+      let:active
+    >
+      <LibraryBig
         size={btnSize}
         class='flex-shrink-0 p-5 m-5 rounded'
         strokeWidth='2.5'

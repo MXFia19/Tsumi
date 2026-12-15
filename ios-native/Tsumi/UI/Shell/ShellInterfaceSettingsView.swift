@@ -92,7 +92,7 @@ struct ShellMovieAlertsSection: View {
       if let media = await MovieAlertsService.shared.movieMedia(tmdbId: entry.tmdbId) {
         ShellNavigation.openDetails(media)
       } else {
-        ShellNotificationMedia.movieFailed()
+        ShellNotificationMedia.titleFailed()
       }
     }
   }

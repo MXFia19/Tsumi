@@ -52,7 +52,11 @@ struct HomeView: View {
         BrowseHeroBanner(model: model.banner)
         YearReviewHomeBanner()
         ForEach(service.sections) { section in
-          BrowseHomeSectionRow(row: model.row(for: section), reloadKey: reloadKey + "-\(service.feedRevision(forSection: section.title))")
+          if let library = section.library {
+            LibraryHomeRowView(row: library, variables: section.variables)
+          } else {
+            BrowseHomeSectionRow(row: model.row(for: section), reloadKey: reloadKey + "-\(service.feedRevision(forSection: section.title))")
+          }
         }
         if service.sections.isEmpty {
           BrowseErrorCard(kind: .empty)
@@ -209,6 +213,31 @@ final class BrowseSectionRowModel {
   }
 }
 
+/// Title of a row, opens its full list.
+@MainActor
+struct BrowseSectionRowHeader: View {
+  let title: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        Text(title)
+          .font(.title3.weight(.semibold))
+          .foregroundStyle(BrowsePalette.muted)
+          .lineLimit(1)
+        Image(systemName: "chevron.right")
+          .font(.subheadline.weight(.bold))
+          .foregroundStyle(BrowsePalette.dimmed)
+        Spacer(minLength: 0)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(.horizontal, 16)
+  }
+}
+
 /// One home row: title (opens the full list in Search), then a horizontal gallery that loads more pages.
 @MainActor
 struct BrowseHomeSectionRow: View {
@@ -222,32 +251,14 @@ struct BrowseHomeSectionRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      header
+      BrowseSectionRowHeader(title: row.title) {
+        AppRouter.shared.showAll(sectionTitle: row.title)
+      }
       content
     }
     .task(id: reloadKey) {
       await row.load(key: reloadKey)
     }
-  }
-
-  private var header: some View {
-    Button {
-      AppRouter.shared.showAll(sectionTitle: row.title)
-    } label: {
-      HStack(spacing: 6) {
-        Text(row.title)
-          .font(.title3.weight(.semibold))
-          .foregroundStyle(BrowsePalette.muted)
-          .lineLimit(1)
-        Image(systemName: "chevron.right")
-          .font(.subheadline.weight(.bold))
-          .foregroundStyle(BrowsePalette.dimmed)
-        Spacer(minLength: 0)
-      }
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .padding(.horizontal, 16)
   }
 
   @ViewBuilder

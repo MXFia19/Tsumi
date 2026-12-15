@@ -1,6 +1,7 @@
 import Foundation
 
-// Port of the mapping / metadata parts of common/modules/tmdb.js (fetchAnimeMap: animap anime <-> TMDB/TVDB),
+// Port of the mapping / metadata parts of common/modules/tmdb.js (fetchAnimeMap: animap anime <-> TMDB/TVDB, with the
+// anime list of Fribb of animemap.js when animap is down),
 // common/modules/anime/anime.js (getAniMappings: api.ani.zip, getKitsuMappings, getEpisodeMetadataForMedia)
 // and common/modules/episodes.js (Jikan episodes / fillers, Kitsu episodes, Jikan media for trailers).
 
@@ -271,19 +272,77 @@ final class AnimeMappingsService: @unchecked Sendable {
     return AnimapLoad(index: await downloadAnimap() ?? AnimapIndex(), stale: false)
   }
 
-  /// Downloads and caches the animap index; nil when it failed (or came back empty).
+  /// Items of animap, else those of the anime list of Fribb in the same shape (animemap.js): without either of them,
+  /// anime show up as TMDB series.
+  private static func animeMapItems() async throws -> [[String: Any]] {
+    if let json = try? await animeMapJSON("https://animap.s0n1c.ca/mappings/all") {
+      if let array = json as? [[String: Any]] { return array }
+      if let dict = json as? [String: Any] { return dict.values.compactMap { $0 as? [String: Any] } }
+    }
+    return animeListEntries(try await animeMapJSON("https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json"))
+  }
+
+  private static func animeMapJSON(_ address: String) async throws -> Any {
+    guard let url = URL(string: address) else { throw ServiceError.invalidResponse }
+    let (data, _) = try await HTTP.data(url, timeout: 120)
+    return try JSONSerialization.jsonObject(with: data)
+  }
+
+  /// Positive whole numbers of a value or of a list of values.
+  private static func positiveIds(_ value: Any?) -> [Int] {
+    guard let value else { return [] }
+    let values = value as? [Any] ?? [value]
+    return values.compactMap { item -> Int? in
+      let holder: [String: Any] = ["id": item]
+      guard let number = holder.int("id"), number > 0 else { return nil }
+      return number
+    }
+  }
+
+  /// animemap.js animeListEntries: items of the Fribb list in the shape of those of animap. A TMDB show is several
+  /// AniList titles (seasons, OVAs): `downloadAnimap` keeps the last one it sees, so the first TV season comes last.
+  static func animeListEntries(_ json: Any) -> [[String: Any]] {
+    var others: [[String: Any]] = []
+    var firstSeasons: [[String: Any]] = []
+    for element in json as? [Any] ?? [] {
+      guard let item = element as? [String: Any], let anilistId = positiveIds(item["anilist_id"]).first else { continue }
+      let type = item.string("type") ?? ""
+      let season = item.dict("season")
+      var base: [String: Any] = ["anilist_id": anilistId, "media_type": type.isEmpty ? "TV" : type]
+      base["mal_id"] = positiveIds(item["mal_id"]).first
+      base["imdb_id"] = item.string("imdb_id")
+      base["animeplanet_id"] = item.string("anime-planet_id")
+      base["tvdb_id"] = positiveIds(item["tvdb_id"]).first
+      base["tvdb_season"] = season?.int("tvdb")
+      // { tv: 26209 }, { movie: [128] }, or a bare number in the older lists.
+      var ids: [(field: String, id: Int)] = []
+      if let byType = item.dict("themoviedb_id") {
+        ids += positiveIds(byType["movie"]).map { (field: "tmdb_movie_id", id: $0) }
+        ids += positiveIds(byType["tv"]).map { (field: "tmdb_show_id", id: $0) }
+      } else {
+        ids += positiveIds(item["themoviedb_id"]).map { (field: type == "MOVIE" ? "tmdb_movie_id" : "tmdb_show_id", id: $0) }
+      }
+      var found: [[String: Any]] = ids.isEmpty ? [base] : []
+      for (field, id) in ids {
+        var entry = base
+        entry[field] = id
+        found.append(entry)
+      }
+      if type == "TV" && (season?.int("tmdb") ?? 1) == 1 {
+        firstSeasons += found
+      } else {
+        others += found
+      }
+    }
+    return Array(others.reversed()) + Array(firstSeasons.reversed())
+  }
+
+  /// Downloads and caches the animap index (or the one made from its fallback); nil when it failed (or came back
+  /// empty): it is then asked for again by the next `animapIndex()`.
   private static func downloadAnimap() async -> AnimapIndex? {
     let cacheKey = animapCacheKey
     do {
-      guard let url = URL(string: "https://animap.s0n1c.ca/mappings/all") else { throw ServiceError.invalidResponse }
-      let (data, _) = try await HTTP.data(url, timeout: 120)
-      let json = try JSONSerialization.jsonObject(with: data)
-      var entries: [[String: Any]] = []
-      if let array = json as? [[String: Any]] {
-        entries = array
-      } else if let dict = json as? [String: Any] {
-        entries = dict.values.compactMap { $0 as? [String: Any] }
-      }
+      let entries = try await animeMapItems()
       var index = AnimapIndex()
       for item in entries {
         guard let anilistId = item.int("anilist_id") else { continue }

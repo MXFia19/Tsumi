@@ -38,11 +38,12 @@ Swift code: `ios-native/Tsumi/UI/Shell/` + `ios-native/Tsumi/App/TsumiApp.swift`
 | `ShellNavigation.swift` | `ShellLayer`, `ShellRootSheet`, `ShellMediaItem`, `ShellRoute`, `ShellState`, `ShellLayers`, `ShellNavigation`, `ShellDeepLinks`, `ShellPasteHandler`, `ShellPresentationTiming` |
 | `ShellPresenters.swift` | `ShellPlaybackDialogHost`, `ShellRootPresenters`, `ShellRootSheetContent`, `ShellDetailsContainer`, `ShellPlayerHost`, `ShellPlayerCover`, `ShellPlayerDetailsSheet` |
 | `ShellPlayback.swift` | `ShellPlayback` (play entry points, player launch and hooks), `ShellEpisodeResolver`, `ShellEpisodeListLoader`, `ShellNotificationMedia` |
-| `ShellToolbar.swift` | `ShellTabStack`, `ShellRouteDestination`, `ShellCatalogsScreen`, `ShellMainToolbar`, `ShellNowPlayingButton`, `ShellCatalogsButton`, `ShellNotificationsButton`, `ShellProfileButton`, `ShellAvatar`, `ShellServiceBadge` |
+| `ShellToolbar.swift` | `ShellTabStack`, `ShellRouteDestination`, `ShellCatalogsScreen`, `ShellMainToolbar`, `ShellNowPlayingButton`, `ShellCatalogsButton`, `ShellLibraryButton`, `ShellNotificationsButton`, `ShellProfileButton`, `ShellAvatar`, `ShellServiceBadge` |
 | `ShellToasts.swift` | `ShellToastHost`, `ShellToastStack`, `ShellToastCard`, `ShellToastJanitor`, `ShellPathWatcher`, `ShellConnectionMonitor`, `ShellConnectionBanner`, `ShellPalette` |
 | `SettingsView.swift` | `SettingsView`, `ShellSettingsRoute`, `ShellSettingsDestination`, `ShellExtensionsSettingsScreen`, `ShellSettingText`, `ShellSettingCard`, `ShellSettingToggle`, `ShellSettingPicker`, `ShellOption`, `ShellClampedNumberField`, `ShellBind`, `ShellAppInfo`, `ShellSettingsDefaults` |
 | `ShellPlayerSettingsView.swift` | `ShellPlayerSettingsView`, `ShellPlaybackSettingsSection`, `ShellPictureInPictureSection`, `ShellWatchTogetherSettingsSection` (shown in Settings > Social) |
 | `ShellSyncSettingsView.swift` | `ShellTrackersSettingsView`, `ShellSyncSettingsSection`, `ShellTraktSettingsSection`, `ShellSimklSettingsSection`, `ShellMDBListSettingsSection` |
+| `ShellLibrarySettings.swift` | `ShellLibraryBackup`, `ShellLibrarySettingsSection`, `ShellLibrarySyncRows` (My Lists in Settings > Trackers, rows in `PARITY/sync.md`) |
 | `ShellInterfaceSettingsView.swift` | `ShellInterfaceSettingsView`, `ShellNotificationsSettingsView`, `ShellMovieAlertsSection`, `ShellInterfaceOptionsSection`, `ShellNotificationSettingsSection`, `ShellReleasesNotifyEditor`, `ShellHomeScreenSettingsSection` |
 | `ShellSocialSettingsView.swift` | `ShellSocialSettingsView`, `ShellRichPresenceSettingsSection`, `ShellDiscordAccountSection` |
 | `ShellHomeSectionsSettings.swift` | `ShellHomeSectionCatalog`, `ShellHomeSectionsView`, `ShellHomeSectionRow`, `ShellAnimeSectionsView`, `ShellAnimeSectionEditor`, `ShellWesternSectionsView`, `ShellWesternSectionEditor`, `ShellMultiSelectView` |
@@ -70,9 +71,9 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 
 | # | Svelte feature | Source | Swift | Status |
 |---|---|---|---|---|
-| 1.1 | Pages Home / Search / Schedule / Catalogs / Watch Together / Settings (Router `$page` switch) | RT, SB | `ShellTabs` `TabView` bound to `AppRouter.selectedTab`, one `NavigationStack` per tab (`ShellTabStack`) | done |
-| 1.2 | Sidebar order and icons (Home, Search, CalendarSearch, Clapperboard, Users, Settings) | SB | Tab items `house`, `magnifyingglass`, `calendar`, `movieclapper`, `person.2`, `gearshape` | done |
-| 1.3 | Mobile navbar (no Catalogs entry) vs desktop sidebar | NB, SB | iPhone / compact iPad: 5 tabs (Navbar pages, no "More" tab); iPad regular: 6 tabs | done |
+| 1.1 | Pages Home / Search / Schedule / Catalogs / My Lists / Watch Together / Settings (Router `$page` switch) | RT, SB | `ShellTabs` `TabView` bound to `AppRouter.selectedTab`, one `NavigationStack` per tab (`ShellTabStack`) | done |
+| 1.2 | Sidebar order and icons (Home, Search, CalendarSearch, Clapperboard, LibraryBig, Users, Settings) | SB | Tab items `house`, `magnifyingglass`, `calendar`, `movieclapper`, `books.vertical`, `person.2`, `gearshape` | done |
+| 1.3 | Mobile navbar (no Catalogs entry) vs desktop sidebar | NB, SB | iPhone / compact iPad: 5 tabs (Navbar pages, no "More" tab); iPad regular: 7 tabs | done |
 | 1.4 | Catalogs reachable on small screens | SB (desktop only) | Clapperboard toolbar button on the Search tab pushes `CatalogsView`; `AppRouter.show(.catalogs)` is redirected there (`ShellNavigation.normalize`) | done (iOS addition: the Svelte phone layout had no entry) |
 | 1.5 | Active page highlight (`active` state of SidebarLink / NavbarLink) | SL, NL | Tab bar selection | done |
 | 1.6 | `page.navigateTo` closes the modals | NAV 76 | `ShellNavigation.showTab` (clears root sheets) + `AppRouter.show` | done |
@@ -94,6 +95,7 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 1.22 | MinimizeModal (desktop close prompt), Menubar (window controls / drag region), "Debug Mode" ribbon | APP | — | n.a. (desktop window) |
 | 1.23 | `IPC.emit('main-ready')`, `window-show`, fullscreen listeners, `pl-safe-area` classes | APP | — | n.a. (desktop / Android bridge) |
 | 1.24 | Right-click menu: Cut / Copy / Paste / Select All, Copy Link / Open Link in Browser, Copy Image / Copy Image Address, Inspect (`electron/src/main/contextMenu.js`) | Electron main | System edit menu of text fields and selections | n.a. (desktop window; iOS has the system edit menu) |
+| 1.25 | My Lists on small screens | NB | `books.vertical` toolbar button on the Home tab pushes `LibraryView` (`ShellRoute.library`); `ShellNavigation.openLibrary(_:)` and `normalize` open the tab or the pushed screen | done (not a tab on iPhone: a sixth one would go under "More") |
 
 ## 2. Connection status (ST)
 
@@ -120,6 +122,7 @@ dismissed before the next one is presented (PlayerView does not restart for a ne
 | 3.10 | Notification activation `tsumi://anime/<id>` and action buttons (View Anime / Start Watching / Resume / Watch) | NM 83, capacitor app.js 24-46, 113-129 | `AppNotificationsService.onOpenURL` → `ShellDeepLinks.handle` (set in `didFinishLaunching` so cold-start taps are routed); the watch actions open `tsumi://search/<id>` → `ShellPlayback.playFromLink` | done |
 | 3.11 | Clipboard paste handler: `access_token=` / `code=&state=` login fallback, anilist.co / myanimelist.net links | SET 85-123 | "Paste token" field of the login box (`ShellPasteTokenField` → `ShellPasteHandler`): tokens / pin URLs / MAL codes → `ProfilesService.login(pasted:)`, links → `Services.handle(url:)` → `ShellDeepLinks.route` | done (an explicit field: iOS has no global paste event and reading the pasteboard unasked shows the paste prompt) |
 | 3.12 | `IPC.on('handle-protocol')` (pasted protocol text) | PROT electron 68 | Covered by 3.1 | done |
+| 3.13 | `anime/tmdb-<id>` of the release alerts and of the new episodes of My Lists → details of the title | APP `handleAnime` | `tsumi://movie/<tmdbId>` and `tsumi://show/<tmdbId>` (`ShellDeepLinks.route(.movie / .show)`); `tsumi://anime/tmdb-<id>` is read too: a series of My Lists, else a movie | done |
 
 ## 4. Toasts (TO)
 
@@ -224,14 +227,15 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 | 8.2 | Row: section select listing unused sections + current | HS 197-205 | Title menu (`[current] + remaining`) | done |
 | 8.3 | Changing the section resets the row to that section's [title, sort, format] defaults | HS 198 | `ShellHomeSectionCatalog.defaultSetting(for:)` (sections.js defaults: N/A for feeds, static sorts and western sections; list sorts; TV/MOVIE formats) | done |
 | 8.4 | Sort select: Trending, Popularity, Title, Score, Release Date | HS 210-215 | Sort menu (`sortOptions(for:)`) | done |
-| 8.5 | List-only sorts: Completed Date (Completed), Start Date (not Planning), Last Updated, Your Progress (not Completed / Planning), Your Score (Completed / Dropped) | HS 216-232 | `sortOptions(for:)` | done |
+| 8.5 | List-only sorts: Completed Date (Completed), Start Date (not Planning / Watch Later), Last Updated, Your Progress (not Completed / Planning / Watch Later), Your Score (Completed / Dropped) | HS 216-232 | `sortOptions(for:)` | done |
 | 8.6 | Sort disabled for N/A sections | HS 207-209 | `.disabled(sort contains "N/A")` | done |
 | 8.7 | Format multi-select (TV Show, Movie, TV Short, Special, OVA, ONA) | HS 235-237 | Toggle menu that stays open (`menuActionDismissBehavior(.disabled)`) | done |
 | 8.8 | Delete row | HS 238-240 | Swipe to delete / edit mode | done |
 | 8.9 | Drag & drop reorder (mouse, touch, keyboard Space / arrows / Escape, ghost row) | HS 20-170 | `.onMove` with `EditButton` (system drag handles, VoiceOver actions) | done |
 | 8.10 | Add Section (random remaining section, disabled when all used) | HS 244 | "Add Section" menu listing the remaining sections, disabled when none | done (the user picks instead of a random one) |
 | 8.11 | Header labels Section / Sort / Format | HS 182-189 | Row layout (title, sort, format) | done |
-| 8.12 | Default layout of settings.js (14 base sections + custom / western ones not in it) | SET 22-52 | `ShellSettingsDefaults.svelteLayout`; applied once when the stored layout is still Core's 8 section default (`applySvelteLayoutOnce`) and by "Reset to Defaults" | done |
+| 8.12 | Default layout of settings.js (17 base sections + custom / western ones not in it) | SET 22-52 | `ShellSettingsDefaults.svelteLayout`; applied once when the stored layout is still Core's default (`applySvelteLayoutOnce`) and by "Reset to Defaults" | done |
+| 8.13 | Rows of My Lists added once, after "Continue Watching", to a layout saved before they existed | SET, `homesections.js` `withLibraryRows` | `HomeSectionSetting.withLibraryRows` at launch and when settings are imported (`homeLibraryRows`) | done |
 
 ## 9. Settings > App (AT, CT, UM)
 
@@ -316,6 +320,7 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 | 12.21 | Re-sort on close (unread first) | NM 39, 159-161 | Order frozen at opening (`ShellNotificationSort`, same sort), applied again on the next opening | done |
 | 12.22 | Incremental rendering (25 per scroll) | NM 175-185 | LazyVStack | n.a. (lazy by nature) |
 | 12.23 | `notification-unread` IPC (tray / app badge) | NM 22-27 | App badge kept by the services | done (services 10.2) |
+| 12.24 | New episode of a series of My Lists: "Series" and "New Episode" badges, tap opens the details | NM | `ShellNotificationBadges`, `NotificationsView.tap`; its play button plays the episode of the notification | done |
 
 ## 13. Block wiring
 
@@ -406,16 +411,17 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 | W61 | cardAudio, hentaiAnnounce, releasesNotifyNotOnList in Settings (now `SettingsValues` keys; `ServiceSettingsExtras` forwards) | §7 | done |
 | W62 | `Services.clearCaches()`, `AnimeProgressService.reset()` | §9 | done |
 | W63 | `MediaListService.startEpisode(for:)` / `entry(for:)` for shell play entry points | `ShellPlayback.playMedia / playFromLink / playNotification` | done |
+| W64 | `LibraryStore` / `LibrarySync`: `start()`, `checkIfStale()` when the app comes back, `saveNow()` when it leaves | `Services.start()`, `ShellLifecycle`, `Services` background save | done |
 
 ## Counts
 
 | Status | Feature rows (§1-§12) | Wiring rows (§13) | Total |
 |---|---|---|---|
-| done | 146 | 60 | 206 |
+| done | 150 | 61 | 211 |
 | partial | 3 | 2 | 5 |
 | different | 1 | 0 | 1 |
 | n.a. | 30 | 1 | 31 |
-| **total** | **180** | **63** | **243** |
+| **total** | **184** | **64** | **248** |
 
 ## Issues found in other blocks (not modified here)
 

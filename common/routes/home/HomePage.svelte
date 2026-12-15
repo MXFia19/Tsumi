@@ -243,6 +243,7 @@
 
 <script>
   import HomeSection from '@/routes/home/components/HomeSection.svelte'
+  import LibrarySection from '@/routes/library/LibrarySection.svelte'
   import Banner from '@/components/banner/Banner.svelte'
   import YearReviewBanner from '@/routes/yearreview/YearReviewBanner.svelte'
   import { bannerImages, hideBanner } from '@/modules/bannerStore.js'
@@ -280,7 +281,9 @@
     <YearReviewBanner />
     <!-- Keyed by the preview store of the section: a rebuilt section (new store) gets a new row that loads it. -->
     {#each $shownSections as section, i (section.preview)}
-      {#if !section.hide}
+      {#if section.library}
+        <LibrarySection opts={section} lastEpisode={isPreviousRSS(i)} />
+      {:else if !section.hide}
         <HomeSection opts={section} lastEpisode={isPreviousRSS(i)} />
       {/if}
     {/each}

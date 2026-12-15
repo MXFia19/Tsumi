@@ -54,7 +54,7 @@ export function simklOpenSignIn () {
  * @param {any} [body]
  * @returns {Promise<{ status: number, data: any } | null>}
  */
-async function request (method, path, body) {
+export async function simklRequest (method, path, body) {
   if (!canInvoke || !simklConnected()) return null
   try {
     return await IPC.invoke('simkl:request', { method, path, body })
@@ -89,13 +89,13 @@ let sequence = 0
  */
 export async function simklScrobble (action, target, progress) {
   const turn = ++sequence
-  let res = await request('POST', `/scrobble/${action}`, simklBody(target, progress))
+  let res = await simklRequest('POST', `/scrobble/${action}`, simklBody(target, progress))
   if (res && simklWriteLocked(res.status, res.data)) {
     // Another write less than 20 s ago (a pause right after the start): sent again once the lock is over, unless a
     // newer scrobble was sent meanwhile.
     await new Promise(resolve => setTimeout(resolve, WRITE_LOCK_MS))
     if (turn !== sequence) return res
-    res = await request('POST', `/scrobble/${action}`, simklBody(target, progress))
+    res = await simklRequest('POST', `/scrobble/${action}`, simklBody(target, progress))
   }
   // 409: already marked watched in the last hour.
   if (res && res.status >= 400 && res.status !== 409) debug(`Simkl scrobble ${action} returned ${res.status}`)

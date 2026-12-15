@@ -5,6 +5,7 @@
   import SectionsManager, { sections } from '@/modules/sections.js'
   import { settings } from '@/modules/settings.js'
   import { uniqueStore } from '@/modules/util.js'
+  import { library } from '@/modules/library/store.js'
   import Helper from '@/modules/helper.js'
   import WPC from '@/modules/wpc.js'
   import { writable } from 'simple-store-svelte'
@@ -28,6 +29,13 @@
   }
   mapSections()
   WPC.listen('remap-sections', mapSections)
+
+  // The rows of the movies & series library follow it, those already loaded.
+  library.subscribe(() => {
+    for (const section of manager.sections) {
+      if (section.library && section.preview.value) section.preview.value = section.load(1, ROW_SIZE)
+    }
+  })
 
   const userRows = ['Continue Watching', 'Sequels You Missed', 'Stories You Missed', 'Planning List', 'Completed List', 'Paused List', 'Dropped List', 'Watching List', 'Rewatching List']
   if (Helper.getUser()) {

@@ -1,4 +1,4 @@
-# Parity: cross-device resume, Trakt, Simkl and MDBList
+# Parity: cross-device resume, Trakt, Simkl and MDBList, sync of My Lists
 
 Svelte / Electron sources and their Swift counterparts.
 
@@ -19,5 +19,26 @@ Svelte / Electron sources and their Swift counterparts.
 | `electron/src/main/mdblist.js` (authorization code flow and PKCE when the build has `MDBLIST_CLIENT_ID`: `mdblistAuthorizeUrl` of `deviceAuth.js`, verifier and callback of `traktAuth.js`, tsumi://mdblist/callback routed by `protocol.js`; or API key checked with `GET /user`; safeStorage via `secretFile.js`) | `Services/MDBListService.swift` (`TraktPKCE`, `TraktWebAuthenticator(serviceName: "MDBList")`, `ShellDeepLinks` for tsumi://mdblist links, Info.plist `MDBListClientID`, Keychain `mdblist.v1`) | Sign-in with MDBList (a "Public PKCE App": authorize page `mdblist.com/oauth/authorize/`, scope `write`, redirect URI `https://mxfia19.github.io/Tsumi/mdblist/` = `docs/mdblist/index.html`, which opens tsumi://mdblist/callback because MDBList refuses custom schemes; `/oauth/token/` exchange with the verifier, Bearer token refreshed before it expires and after a 401, `/oauth/revoke_token/` on disconnect) when the build has a Client ID, with "Use an API key instead"; without it only the personal API key (`?apikey=`). The saved `{key, user}` of the first versions still reads as an API key account. Neither is sent back to the page. MDBList answers to pages only for simple GET requests: the JSON POSTs go through the main process (PC). |
 | `common/modules/sync/mdblist.js` (`mdblistTarget`, `mdblistScrobble`) | `MDBListService.target(for:episode:)`, `scrobble`, `TraktTarget.mdblistBody` | Trakt target with the season and the episode inside `show`, plus `app_name` / `app_version`. Anime (setting, off by default) through the ani.zip mappings like Trakt. |
 | `common/routes/settings/tabs/TrackersTab.svelte` (Settings > Trackers) | `ShellTrackersSettingsView`: `ShellSyncSettingsSection` ("AniList & MyAnimeList": auto-complete and its threshold, cross-device resume), `ShellTraktSettingsSection`, `ShellSimklSettingsSection`, `ShellMDBListSettingsSection` (Settings > Trackers) | `playerAutocomplete` (on), `playerAutocompleteThreshold` (85), `syncPlaybackPosition` (on), `traktScrobble` (on), `traktScrobbleAnime` (off), `simklScrobble` (on), `simklScrobbleAnime` (on), `mdblistScrobble` (on), `mdblistScrobbleAnime` (off). |
+| `common/modules/library/syncplan.js` (+ `syncplan.test.mjs`) | `Services/LibrarySyncPlan.swift` | Rules of the sync of My Lists, no I/O: what each tracker knows (`TrackerBuckets`), what changed there (`mergeState`), what a change in Tsumi sends (`PendingChange`, `operations`, `requests`). Change both together. |
+| `common/modules/library/sync.js` | `Services/LibrarySync.swift` (state in `tsumi-library-sync.json`, Application Support) | First sync 40 s after launch, then every 15 min, 4 s after a change, and when the app comes back (iOS). See "My Lists and the trackers" below. |
+| `common/routes/settings/components/LibrarySyncCard.svelte`, `LibrarySettings.svelte` | `ShellLibrarySyncRows(tracker:)`, `ShellLibrarySettingsSection` (`UI/Shell/ShellLibrarySettings.swift`) | `traktLibrary`, `simklLibrary`, `mdblistLibrary`, `libraryNotify` (all on). Status, "Sync now", "Send my library" (asks first), export and import. iOS: export through the share sheet, import from Files. |
+
+## My Lists and the trackers
+
+Same rules on both sides:
+
+- A tracker is read before anything is sent to it: `last_activities` first, then only the lists that changed.
+- Only what is changed in Tsumi is sent. An episode already watched before the change (read from another tracker, maybe)
+  is not sent: `PendingChange.from`. "Send my library" is the only bulk upload, with the dates of the entries (`at: 0`).
+- Taking a title off a list never erases a watch history: only episodes marked as not watched are taken out of it.
+- When many known titles are missing from an answer at once, they are kept (`suspiciousRemovals`).
+- Titles mapped to an anime are ignored. Without an anime map (animap, else the list of Fribb) the sync does not start,
+  and asks for the map again next time.
+- The episode in the player is left to its scrobble, and checked again once it is over.
+- Simkl locks the writes of a user for 20 s: a refused write is sent again after 21 s.
+
+iOS only: an answer that is not what the tracker documents (a page instead of JSON, say) is an error instead of an empty
+list, the library is on disk before the state of the tracker it comes from, and after a damaged library file the trackers
+are read whole again.
 
 Device names written in the line: `PC` (Windows / Linux), `Mac`, `iPhone`, `iPad`; Trakt positions show `(from Trakt)`.

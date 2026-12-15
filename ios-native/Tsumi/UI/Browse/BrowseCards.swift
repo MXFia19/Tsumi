@@ -21,13 +21,15 @@ struct BrowseMediaCard: View {
   var width: CGFloat?
   /// Recommendation rating ("12 likes" with a thumb, SmallCard numeric `type`).
   var likes: Int? = nil
+  /// Title of My Lists: what is left to watch or the next release ("S2 E5 · 3 left"), shown as it is (Card.svelte label).
+  var libraryLabel: String? = nil
   @State private var showEditor = false
 
   var body: some View {
     let current = BrowseMediaInfo.current(media)
     decorated(current)
       .sheet(isPresented: $showEditor) {
-        BrowseListEditor(media: current)
+        BrowseListEditorSheet(media: current)
       }
   }
 
@@ -50,7 +52,7 @@ struct BrowseMediaCard: View {
   private func label(_ current: Media) -> some View {
     switch style {
     case .small:
-      BrowseSmallCard(media: current, typeLabel: typeLabel, airing: airing, width: width, likes: likes)
+      BrowseSmallCard(media: current, typeLabel: typeLabel, airing: airing, width: width, likes: likes, libraryLabel: libraryLabel)
     case .full:
       BrowseFullCard(media: current, airing: airing, width: width)
     }
@@ -106,6 +108,7 @@ struct BrowseMediaMenuItems: View {
         Label("List Editor", systemImage: entry == nil ? "bookmark" : "square.and.pencil")
       }
     }
+    LibraryWatchLaterMenuButton(media: media)
     if BrowseMediaInfo.canFavourite(media) {
       BrowseFavouriteMenuButton(media: media)
     }
@@ -327,6 +330,7 @@ struct BrowseSmallCard: View {
   var width: CGFloat?
   /// Recommendation rating: thumb up (green, muted at 0) or down with "N likes".
   var likes: Int? = nil
+  var libraryLabel: String? = nil
 
   static let coverRatio: CGFloat = 230.0 / 331.0
 
@@ -339,8 +343,8 @@ struct BrowseSmallCard: View {
       cover
       if let likes {
         likesRow(likes)
-      } else if let typeLabel {
-        Text(BrowseText.capitalizedWords(typeLabel))
+      } else if let label = libraryLabel ?? typeLabel.map({ BrowseText.capitalizedWords($0) }) {
+        Text(label)
           .font(.caption.weight(.semibold))
           .foregroundStyle(BrowsePalette.success)
           .lineLimit(1)

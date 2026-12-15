@@ -190,15 +190,15 @@
         <option value='TITLE_ROMAJI'>Title</option>
         <option value='SCORE_DESC'>Score</option>
         <option value='START_DATE_DESC'>Release Date</option>
-        {#if homeSections[index][0].match(/(Continue Watching|(?:Re)?watching List|Completed List|Paused List|Planning List|Dropped List)/i)}
+        {#if homeSections[index][0].match(/(Continue Watching|(?:Re)?watching List|Completed List|Paused List|Planning List|Dropped List|Watch Later)/i)}
           {#if homeSections[index][0].match(/Completed List/i)}
             <option value='FINISHED_ON_DESC'>Completed Date</option>
           {/if}
-          {#if !homeSections[index][0].match(/Planning List/i)}
+          {#if !homeSections[index][0].match(/Planning List|Watch Later/i)}
             <option value='STARTED_ON_DESC'>Start Date</option>
           {/if}
           <option value='UPDATED_TIME_DESC'>Last Updated</option>
-          {#if !homeSections[index][0].match(/(Completed|Planning) List/i)}
+          {#if !homeSections[index][0].match(/(Completed|Planning) List|Watch Later/i)}
             <option value='PROGRESS_DESC'>Your Progress</option>
           {/if}
           {#if homeSections[index][0].match(/(Completed|Dropped) List/i)}

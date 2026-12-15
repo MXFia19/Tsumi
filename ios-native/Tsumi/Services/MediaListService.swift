@@ -300,8 +300,10 @@ final class MediaListService {
     return nil
   }
 
-  /// List entry of a media (store first, as mediaCache in the Svelte app).
+  /// List entry of a media (store first, as mediaCache in the Svelte app). The movies and shows of TMDB have theirs
+  /// in the library (LibraryStore).
   func entry(for media: Media) -> ListEntry? {
+    if LibraryStore.isTrackable(media) { return LibraryLogic.listEntryOf(LibraryStore.shared.entry(of: media)) }
     if let stored = MediaStore.shared.media(media.id) { return stored.listEntry }
     return item(for: media)?.listEntry ?? media.listEntry
   }

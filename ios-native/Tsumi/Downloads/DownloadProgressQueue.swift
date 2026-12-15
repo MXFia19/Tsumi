@@ -73,6 +73,11 @@ final class DownloadProgressQueue {
   func updateOrQueue(_ media: Media, episode: Int) async {
     // A Sora module result played as it is has no list entry: never sent, never queued.
     guard !media.isSoraResult else { return }
+    // Movies and shows of TMDB: their list is on this device, with or without a connection (LibraryStore).
+    if LibraryStore.isTrackable(media) {
+      await LibraryStore.shared.recordWatched(media, episode: episode)
+      return
+    }
     // The account the episode was watched with, even if another profile is chosen while the update runs.
     let account = AccountStore.shared.current?.id
     if ShellConnectionMonitor.shared.isOffline {

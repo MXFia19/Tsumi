@@ -18,6 +18,7 @@ struct MediaNotification: Codable, Hashable, Identifiable {
   var id: String {
     // Movie release alerts: their own identity (media key + release kind), never shared with an episode or an
     // announcement of the same numeric id (TMDB and AniList ids can collide).
+    if release == Self.episodeRelease { return "\(mediaKey)-release-episode-\(episode ?? 0)" }
     if let release { return "\(mediaKey)-release-\(release)" }
     return "\(mediaId)-\(episode.map { String($0) } ?? "none")-\(dub)"
   }
@@ -36,9 +37,13 @@ struct MediaNotification: Codable, Hashable, Identifiable {
   var delayed: Bool
   var clickAction: ClickAction
   var read: Bool
-  /// Movie release alert (MovieAlertsService): "theatrical" or "digital"; nil for every other notification.
+  /// Movie release alert (MovieAlertsService): "theatrical" or "digital"; new episode of a series of My Lists
+  /// (LibraryStore): "episode"; nil for every other notification.
   /// Optional so that the stored notifications of older versions still decode.
   var release: String? = nil
+
+  /// `release` of the new episodes of My Lists. Their `episode` is counted across the seasons.
+  static let episodeRelease = "episode"
 
   /// Release kind of a movie release alert.
   var releaseKind: MovieRelease.Kind? {
@@ -52,10 +57,18 @@ struct MediaNotification: Codable, Hashable, Identifiable {
     return Int(mediaKey.dropFirst(prefix.count))
   }
 
-  /// Activation link of the notification: tsumi://anime/<id>, or tsumi://movie/<tmdbId> for a TMDB movie (its id
-  /// is not an AniList id).
+  /// TMDB id of a "tmdb-tv-<id>" media key.
+  static func tmdbShowId(_ mediaKey: String) -> Int? {
+    let prefix = "tmdb-tv-"
+    guard mediaKey.hasPrefix(prefix) else { return nil }
+    return Int(mediaKey.dropFirst(prefix.count))
+  }
+
+  /// Activation link of the notification: tsumi://anime/<id>, or tsumi://movie/<tmdbId> / tsumi://show/<tmdbId> for a
+  /// TMDB title (its id is not an AniList id).
   var deepLink: URL? {
     if let movieId = Self.tmdbMovieId(mediaKey) { return URL(string: "tsumi://movie/\(movieId)") }
+    if let showId = Self.tmdbShowId(mediaKey) { return URL(string: "tsumi://show/\(showId)") }
     return URL(string: "tsumi://anime/\(mediaId)")
   }
 
@@ -174,6 +187,8 @@ enum TsumiNotificationCategory {
   static let watchNow = "watch_now"
   /// Movie release alerts: "View Movie" opens the details (tsumi://movie/<id>).
   static let viewMovie = "view_movie"
+  /// New episodes of My Lists: "View Series" opens the details (tsumi://show/<id>).
+  static let viewSeries = "view_series"
 
   /// Action identifiers (app.js `actionId`).
   static let viewAction = "view_anime"
@@ -185,12 +200,14 @@ enum TsumiNotificationCategory {
     let resume = UNNotificationAction(identifier: watchAction, title: "Resume", options: [.foreground])
     let watch = UNNotificationAction(identifier: watchAction, title: "Watch", options: [.foreground])
     let viewMovieAction = UNNotificationAction(identifier: viewAction, title: "View Movie", options: [.foreground])
+    let viewSeriesAction = UNNotificationAction(identifier: viewAction, title: "View Series", options: [.foreground])
     let categories: Set<UNNotificationCategory> = [
       UNNotificationCategory(identifier: viewAnime, actions: [view], intentIdentifiers: [], options: []),
       UNNotificationCategory(identifier: startWatching, actions: [start, view], intentIdentifiers: [], options: []),
       UNNotificationCategory(identifier: continueWatching, actions: [resume, view], intentIdentifiers: [], options: []),
       UNNotificationCategory(identifier: watchNow, actions: [watch, view], intentIdentifiers: [], options: []),
-      UNNotificationCategory(identifier: viewMovie, actions: [viewMovieAction], intentIdentifiers: [], options: [])
+      UNNotificationCategory(identifier: viewMovie, actions: [viewMovieAction], intentIdentifiers: [], options: []),
+      UNNotificationCategory(identifier: viewSeries, actions: [viewSeriesAction], intentIdentifiers: [], options: [])
     ]
     UNUserNotificationCenter.current().setNotificationCategories(categories)
   }
@@ -311,13 +328,16 @@ final class AppNotificationsService {
   }
 
   /// One refresh pass, e.g. from a BGAppRefreshTask (AniList notifications, schedule announcements, the
-  /// "Episode N is out" sub / dub releases, which otherwise come from the home rows, and the movie release alerts).
+  /// "Episode N is out" sub / dub releases, which otherwise come from the home rows, the movie release alerts and the
+  /// new episodes of My Lists).
   func backgroundRefresh() async {
     await checkAniList()
     await AnimeScheduleService.shared.checkForUpdates()
     await AnimeScheduleService.shared.checkNewReleases()
     // Movies in theaters / on digital (bell of the movie details).
     await MovieAlertsService.shared.check()
+    // Movies and series of My Lists: the ones waiting for an episode first, iOS gives little time here.
+    await LibraryStore.shared.refreshLibrary(limit: 40)
   }
 
   // MARK: - AniList notifications (findNewNotifications)
@@ -381,7 +401,7 @@ final class AppNotificationsService {
 
   /// Stores a notification at once, without the 15 s debounce, and writes the list before returning; the system
   /// notification follows when `systemNotify` is on. Movie release alerts are marked as announced right after, so a
-  /// quit during the debounce must not lose them.
+  /// quit during the debounce must not lose them. Same for the new episodes of My Lists.
   func addNow(_ notification: MediaNotification, systemNotify: Bool) {
     add(notification)
     saveNow()
@@ -424,7 +444,8 @@ final class AppNotificationsService {
   private func add(_ incoming: MediaNotification) {
     var notification = incoming
     if notification.release != nil {
-      // Movie release alert: only replaces itself (same movie, same release), never another notification.
+      // Movie release alert, new episode of a series: only replaces itself (same title, same release), never another
+      // notification.
       items = Self.capped(Self.sorted([notification] + items.filter { $0.id != notification.id }))
       return
     }
@@ -493,13 +514,31 @@ final class AppNotificationsService {
     var changed = false
     items = items.map { item in
       var copy = item
-      if item.mediaId == mediaId, !item.read {
+      // `mediaId` is an AniList id: the TMDB id of a release can be the same number.
+      if item.mediaId == mediaId, item.release == nil, !item.read {
         let reached = (item.episode.map { episode >= $0 } ?? false) || (item.season != nil && episode >= (episodes ?? Int.max))
         if reached {
           copy.read = true
           changed = true
         }
       }
+      return copy
+    }
+    if changed {
+      save()
+      updateBadge()
+    }
+  }
+
+  /// New episodes of a series of My Lists, up to the progress of its entry ("notification-read" of library.js).
+  func markRead(mediaKey: String, episode: Int) {
+    var changed = false
+    items = items.map { item in
+      guard item.mediaKey == mediaKey, item.release == MediaNotification.episodeRelease, !item.read,
+            let notified = item.episode, episode >= notified else { return item }
+      var copy = item
+      copy.read = true
+      changed = true
       return copy
     }
     if changed {
@@ -597,6 +636,7 @@ final class AppNotificationsService {
   /// app.js actionTypeId: "View Anime" only for announcements; otherwise Start Watching (nothing watched
   /// yet), Resume (some progress) or Watch, each with "View Anime".
   private static func category(for notification: MediaNotification) -> String {
+    if notification.release == MediaNotification.episodeRelease { return TsumiNotificationCategory.viewSeries }
     if notification.release != nil { return TsumiNotificationCategory.viewMovie }
     guard watchLink(for: notification) != nil else { return TsumiNotificationCategory.viewAnime }
     let progress = MediaStore.shared.media(notification.mediaKey)?.listEntry?.progress ?? 0

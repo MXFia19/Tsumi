@@ -24,6 +24,8 @@ Svelte sources covered (abbreviation used in the tables, line numbers at the tim
 | CACHE | `common/modules/cache.js` |
 | NET | `common/modules/networking.js` |
 | APP | `common/App.svelte` (`handleAnime`) |
+| LIB | `common/modules/library/` (`logic.js`, `store.js`, `library.js`, `sections.js`; `syncplan.js` and `sync.js` are in `sync.md`) |
+| AMAP | `common/modules/animemap.js` (+ `animemap.test.mjs`) |
 
 Swift code: `ios-native/Tsumi/Services/`
 
@@ -46,6 +48,10 @@ Swift code: `ios-native/Tsumi/Services/`
 | `HomeSectionsService.swift` | `HomeSectionsService`, `HomeSection`, `HomeSectionKind`, `HomeSectionPage`, `SectionQuery`, `SearchRequest` |
 | `MediaDetailsService.swift` | `MediaDetailsService` (details, episode list, trailer, following) |
 | `AppNotificationsService.swift` | `AppNotificationsService`, `MediaNotification`, `ReleaseNotifyStore`, `TsumiNotificationCategory`, `TsumiNotificationDelegate` |
+| `LibraryLogic.swift` | `LibraryLogic` (rules of My Lists, no I/O), `LibraryEntry`, `LibraryMedia`, `LibraryCover`, `LibraryTrailer`, `SeasonCount`, `NextEpisode`, `ShowInfo`, `LibraryFilter`, `LibraryStats` |
+| `LibraryStore.swift` | `LibraryStore` (My Lists: entries, custom lists, TMDB data, backup), `LibraryFiles`, `LibraryWriter`, `LibraryOverlay`, `LibraryTitle`, `LibraryAnswer` |
+| `LibrarySections.swift` | `LibraryType`, `LibraryTab`, `LibraryViewFilter`, `LibraryViewState`, `LibraryHomeRow` |
+| `LibrarySyncPlan.swift`, `LibrarySync.swift` | `LibrarySyncPlan`, `LibrarySync`, `LibraryTracker` and their types (see `sync.md`) |
 
 Status: **done** = same behavior; **partial** = works, gap described; **different** = intentional, documented difference; **n.a.** = not applicable on iOS (reason given).
 Shared types added outside Core (Core was not modified): see the second table above. Settings missing from
@@ -173,7 +179,7 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 5.2 | `TMDB_GENRES`, name → id, `tmdbGenreList` | TMDB 9-46 | `TMDBService.genres`, `AnimeCatalog.tmdbGenres` | done |
 | 5.3 | Limiter 40 / s, 429 Retry-After | TMDB 49-72 | `ServiceRateLimiter(capacity: 40, interval: 1, minSpacing: 0.025)` in `get` | done |
 | 5.4 | `getTvdbToken` (TVDB login) | TMDB 77-98 | — | n.a. (never called in the Svelte app) |
-| 5.5 | `fetchAnimeMap` (animap: tmdbToAnilist, anilistToTmdb with TVDB season / offset) | TMDB 100-130 | `AnimeMappingsService.animapIndex()` (cached 24 h, compact index) | done |
+| 5.5 | `fetchAnimeMap` (animap: tmdbToAnilist, anilistToTmdb with TVDB season / offset; the anime list of Fribb when animap does not answer, `animeListEntries`) | TMDB 100-130, AMAP | `AnimeMappingsService.animapIndex()` (cached 24 h, compact index); fallback `animeMapItems` / `animeListEntries` (same conversion, the first TV season of a show wins), cached like animap | done |
 | 5.6 | `handleRequest` (lowercased endpoint, api_key) | TMDB 132-143 | `TMDBService.get` | done |
 | 5.7 | `normalizeMedia` (titles, posters w342 / w500, backdrop w1280, logo, format, score x10, genres, year, status rules, mapped anime id) | TMDB 149-190 | `TMDBService.normalize(_:index:)` → Core `Media` (`tmdb-<type>-<id>`, `anilistId` when mapped) | done |
 | 5.8 | `search` (movie / tv discover or weekly trending, genre mapping per type, sort mapping, year, exclude ja/zh/ko, interleave, popularity sort, AniList merge of mapped anime) | TMDB 192-325 | `TMDBService.search(_:)` | partial: a mapped anime returns the AniList media with the TMDB ids / backdrop / logo (the Svelte merge kept TMDB titles and cover) |
@@ -266,11 +272,12 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 8.14 | Custom "Anime Sections" (genres / tags) | SEC 406 | `settings.customSections` → `searchSection` | done (excluded genres / tags are applied too; the Svelte code ignored them) |
 | 8.15 | Western sections (TMDB genres, Movies / TV Shows / Both) | SEC 408-430 | `settings.westernSections` → TMDB loader | done |
 | 8.16 | `mapSections` (order = settings.homeSections) | HOME 114-121 | `HomeSectionsService.rebuild()` | done |
-| 8.17 | Default home layout of settings.js (14 sections) | SET 22-52 | `HomeSectionsService.defaultLayout` | partial: Core `HomeSectionSetting.defaults` (8 sections) stays the default; the full list is exposed for the Settings screen |
+| 8.17 | Default home layout of settings.js (17 sections) | SET 22-52 | `HomeSectionsService.defaultLayout` | partial: Core `HomeSectionSetting.defaults` (11 sections) stays the default; the full list is exposed for the Settings screen |
 | 8.18 | `getTitles` banner (bannerProvider mix / anime / western, hentai banner, current season trending not on list, 2 TMDB trending pages, images, interleave) | HOME 22-102 | `HomeSectionsService.banner()` | partial: the 5 minute refresh timer is the Home screen's job |
 | 8.19 | `refreshSections` when user lists or schedules change; `feedChanged` WPC refresh | HOME 149-219 | `HomeSectionsService.revision`, `changedFeeds` (bumped by `MediaListService` and `AnimeScheduleService.feedsChanged`) | done |
 | 8.20 | `isPreviousRSS` (layout) | HOME 221-228 | `HomeSection.isRSS` | done (layout decision is UI) |
 | 8.21 | Available sections for the settings picker | SEC 196-431 | `HomeSectionsService.availableTitles`, `section(titled:)` | done |
+| 8.22 | Rows of My Lists: Continue Watching, Watch Later and Upcoming Episodes "- Movies & Series" (`librarySections`), each hidden while empty; a layout saved before gets them once (`withLibraryRows`) | LIB `sections.js`, `homesections.js` | `HomeSection.library` (`LibraryHomeRow`), `HomeSectionSetting.withLibraryRows`, setting `homeLibraryRows` | done |
 
 ## 9. Schedule page data (SP)
 
@@ -305,6 +312,7 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 10.17 | 'notification-reset' / `cache.resetNotifications` | NOT 43, CACHE 581-584 | `reset()` (also clears `ReleaseNotifyStore`) | done |
 | 10.18 | Notification bookkeeping (lastAni / lastSub / lastDub / lastHentai, delayedDubs, announced ids) | CACHE notifyDefaults | `ReleaseNotifyStore` (UserDefaults) | done |
 | 10.19 | Checks while the app is closed (desktop tray) | AL 204, SCH 55 | `AppNotificationsService.backgroundRefresh()` + `flushAndWait()`, run by the `BGAppRefreshTask` `org.tsumi.app.refresh` (`ShellBackgroundRefresh`, scheduled when the app goes to background; Info.plist `BGTaskSchedulerPermittedIdentifiers` + `fetch`) | done (iOS decides when the task runs, at the earliest 15 min apart) |
+| 10.20 | New episode of a series of My Lists (`libraryNotify`): series being watched, or completed | LIB `library.js` `refreshTitles` | `LibraryStore.refreshTitles` → `AppNotificationsService.addNow` with `release: "episode"` (identity `<media key>-release-episode-<n>`), `markRead(mediaKey:episode:)` when its progress reaches it, link `tsumi://show/<tmdbId>`, category `view_series` | done |
 
 ## 11. Playback progress (AP)
 
@@ -349,16 +357,37 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 13.12 | `matchKeys` / `matchPhrase` (Fuse.js + Levenshtein) | util.js 323-384 | `ServiceText.matchKeys`, `matchPhrase` | partial: approximate re-implementation without Fuse.js |
 | 13.13 | `countdown`, `since`, `monthDay` | util.js 92-183 | `ServiceText.countdown / since / monthDay` | done |
 | 13.14 | Timers (15 min lists, 5 min notifications / manifest, hourly dubs) | AL, SCH, DUB | Tasks started by `Services.start()` | done (foreground) |
+| 13.15 | List entry of My Lists on every TMDB media that enters the cache (`withLibrary`) | CACHE, LIB `logic.js` | `LibraryOverlay.apply` in `MediaStore.ingest` and at the load of the store, `MediaStore.applyLibrary(keys:)` after a change; kept when the AniList / MyAnimeList profile changes | done |
+
+## 14. My Lists: movies and series library (LIB)
+
+Movies and series of TMDB (`"movie-603"`, `"tv-1399"`; the media id is `"tmdb-" + key`). Anime, mapped or not, keep
+their AniList / MyAnimeList lists. Progress is counted across the seasons, specials left out. The rules are tested on
+the PC side (`logic.test.mjs`, `syncplan.test.mjs`): change both together. Screens: `ui-browse.md` §11, trackers: `sync.md`.
+
+| # | Svelte feature | Source | Swift | Status |
+|---|---|---|---|---|
+| 14.1 | Rules: status and dates of an edit, watched episode, "Mark as watched", rewatch, next episode, labels, sort, filters, statistics, names of lists, validation of an entry | LIB `logic.js` | `LibraryLogic` | done |
+| 14.2 | Storage (IndexedDB, readable before the first render) | LIB `store.js` | `LibraryFiles` (`tsumi-library.json` in Application Support, atomic writes grouped by `LibraryWriter`, flushed when the app goes to the background) | done (iOS: a damaged file is set aside and kept, and a file that cannot be read before the first unlock is never written over) |
+| 14.3 | `entryOf`, `isTrackable`, `libraryMedia` | LIB `library.js` | `LibraryStore.entry(of:)`, `isTrackable(_:)`, `media(tmdbId:type:)`; `MediaListService.entry(for:)` answers from it too | done |
+| 14.4 | List editor, Watch Later, favourite, "Mark as watched" (`editEntry`, `removeEntry`, `toggleWatchLater`, `toggleFavourite`, `setProgress`) | LIB `library.js` | same names in `LibraryStore` | done |
+| 14.5 | Custom lists (`createList`, `renameList`, `deleteList`, `toggleInList`) | LIB `library.js` | `createList`, `renameList(_:to:)`, `deleteList`; the lists of a title are saved by the list editor | done |
+| 14.6 | `episodeToPlay` (after the progress, a completed title starts over) | LIB `library.js`, AN `playMedia` | `LibraryStore.episodeToPlay(_:restart:)`; `restart: false` for the Watch Together queue | done |
+| 14.7 | `recordWatched` at the auto-complete threshold, offline too | LIB `library.js`, AN, `sync/listqueue.js` | `DownloadProgressQueue.updateOrQueue` → `LibraryStore.recordWatched` | done |
+| 14.8 | TMDB data of the titles: episode counts, next episode, release of a movie, first check after launch then every hour (`refreshLibrary`) | LIB `library.js` | `LibraryStore.refreshLibrary(limit:)`, also when the app comes back and from the background refresh (40 titles) | done |
+| 14.9 | Titles of a tracker read from TMDB (`loadTitles`) | LIB `library.js` | `LibraryStore.loadTitles` | done |
+| 14.10 | Export / import of a backup (`exportLibrary`, `importLibrary`) | LIB `library.js` | same names, same file (`tsumi-my-lists-<date>.json`) | done (iOS: a list name written with another case goes to the list already here) |
+| 14.11 | Filters of the page kept while the app runs (`libraryView`), label of the cards (`cardLabel`) | LIB `sections.js` | `LibraryViewState.shared.filter`, `LibraryLogic.cardLabel` | done |
 
 ## Counts
 
 | Status | Rows |
 |---|---|
-| done | 203 |
+| done | 217 |
 | partial | 14 |
 | different | 2 |
 | n.a. | 11 |
-| **total** | **230** |
+| **total** | **244** |
 
 ## Wiring needed in the app (not in this folder)
 
@@ -370,4 +399,5 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 - Optional: `ProfilesService.shared.authenticateOverride` to use SwiftUI's `webAuthenticationSession`.
 - Background refresh: done by `ShellBackgroundRefresh` (UI/Shell/AppWiring.swift).
 - Player hooks: progress → `AnimeProgressService.shared.set(...)`, autocomplete →
-  `MediaListService.shared.updateAfterWatching(_:episode:)`, start episode → `startEpisode(for:)`.
+  `MediaListService.shared.updateAfterWatching(_:episode:)`, start episode → `startEpisode(for:)`; movies and series:
+  `LibraryStore.shared.recordWatched(_:episode:)` and `episodeToPlay(_:)`.

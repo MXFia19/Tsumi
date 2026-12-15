@@ -16,6 +16,7 @@ const debug = Debug('ui:history')
  * @property {string} SEARCH
  * @property {string} SCHEDULE
  * @property {string} CATALOGS
+ * @property {string} LIBRARY
  * @property {string} SETTINGS
  * @property {string} PLAYER
  * @property {string} WATCH_TOGETHER
@@ -65,6 +66,7 @@ export const page = (() => {
     SEARCH: 'search',
     SCHEDULE: 'schedule',
     CATALOGS: 'catalogs',
+    LIBRARY: 'library',
     SETTINGS: 'settings',
     PLAYER: 'player',
     WATCH_TOGETHER: 'watch_together',

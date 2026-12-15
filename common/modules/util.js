@@ -599,6 +599,13 @@ export const defaults = {
   // MDBList (modules/sync/mdblist.js): scrobble TMDB shows and movies, and anime too (ani.zip mappings) when on.
   mdblistScrobble: true,
   mdblistScrobbleAnime: false,
+  // Movies & series library (modules/library): synced with each connected tracker, notified of the new episodes.
+  traktLibrary: true,
+  simklLibrary: true,
+  mdblistLibrary: true,
+  libraryNotify: true,
+  // The home layout has (or had) the rows of the library (modules/settings.js).
+  homeLibraryRows: true,
   cards: 'small',
   cardPreview: true,
   cardAudio: false,

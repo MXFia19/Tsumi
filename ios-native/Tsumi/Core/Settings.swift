@@ -78,6 +78,14 @@ struct SettingsValues: Codable, Equatable {
   var mdblistScrobble = true         // scrobble shows and movies to MDBList when connected
   var mdblistScrobbleAnime = false   // also anime, through the ani.zip TVDB / TMDB mappings
 
+  // My Lists, the movies & series library (LibraryStore / LibrarySync)
+  var traktLibrary = true            // keep the library and the Trakt account together when connected
+  var simklLibrary = true
+  var mdblistLibrary = true
+  var libraryNotify = true           // new episodes of the series being watched, or completed
+  /// The home layout has (or had) the rows of the library: a layout saved before gets them once (AppSettings).
+  var homeLibraryRows = true
+
   // App
   var queryComplexity = "Complex"    // Complex | Simple (anilist.js queryComplexObjects)
 
@@ -103,6 +111,7 @@ struct SettingsValues: Codable, Equatable {
     case enableRPC, rpcSecondButton, rpcHideAdult
     case syncPlaybackPosition, traktScrobble, traktScrobbleAnime
     case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
+    case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows
     case queryComplexity, defaultExtension, starredExtension
     case downloadQuality, downloadMaxConcurrent
   }
@@ -126,6 +135,7 @@ struct SettingsValues: Codable, Equatable {
       .enableRPC, .rpcSecondButton, .rpcHideAdult,
       .syncPlaybackPosition, .traktScrobble, .traktScrobbleAnime,
       .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
+      .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows,
       .queryComplexity, .defaultExtension, .starredExtension,
       .downloadQuality, .downloadMaxConcurrent
     ]
@@ -215,6 +225,11 @@ extension SettingsValues {
     simklScrobbleAnime = container.svcLossyBool(.simklScrobbleAnime) ?? simklScrobbleAnime
     mdblistScrobble = container.svcLossyBool(.mdblistScrobble) ?? mdblistScrobble
     mdblistScrobbleAnime = container.svcLossyBool(.mdblistScrobbleAnime) ?? mdblistScrobbleAnime
+    traktLibrary = container.svcLossyBool(.traktLibrary) ?? traktLibrary
+    simklLibrary = container.svcLossyBool(.simklLibrary) ?? simklLibrary
+    mdblistLibrary = container.svcLossyBool(.mdblistLibrary) ?? mdblistLibrary
+    libraryNotify = container.svcLossyBool(.libraryNotify) ?? libraryNotify
+    homeLibraryRows = container.svcLossyBool(.homeLibraryRows) ?? homeLibraryRows
 
     queryComplexity = container.settingsValue(String.self, .queryComplexity) ?? queryComplexity
     if let quality = container.settingsValue(String.self, .downloadQuality), ["highest", "1080", "720", "480", "360", "lowest"].contains(quality) {
@@ -239,6 +254,9 @@ struct HomeSectionSetting: Codable, Hashable, Identifiable {
 
   static let defaults: [HomeSectionSetting] = [
     .init(title: "Continue Watching", sort: "UPDATED_TIME_DESC", formats: []),
+    .init(title: "Continue Watching - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
+    .init(title: "Watch Later - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
+    .init(title: "Upcoming Episodes - Movies & Series", sort: "N/A", formats: []),
     .init(title: "Anime - Trending now", sort: "N/A", formats: ["TV", "MOVIE"]),
     .init(title: "Western - Trending Now", sort: "N/A", formats: ["TV", "MOVIE"]),
     .init(title: "Anime - Recent Subs", sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"]),
@@ -247,6 +265,18 @@ struct HomeSectionSetting: Codable, Hashable, Identifiable {
     .init(title: "Western - Crime Dramas", sort: "N/A", formats: ["TV", "MOVIE"]),
     .init(title: "Anime - Recent Dubs", sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"])
   ]
+}
+
+extension HomeSectionSetting {
+  /// Rows of My Lists (homesections.js LIBRARY_ROWS), each hidden while it is empty.
+  static let libraryRows: [HomeSectionSetting] = defaults.filter { $0.title.hasSuffix(" - Movies & Series") }
+
+  /// A home layout saved before My Lists existed, with its rows after "Continue Watching" (first when it was removed).
+  static func withLibraryRows(_ layout: [HomeSectionSetting]) -> [HomeSectionSetting] {
+    let missing = libraryRows.filter { row in !layout.contains { $0.title == row.title } }
+    let index = layout.firstIndex { $0.title == "Continue Watching" }.map { $0 + 1 } ?? 0
+    return Array(layout[..<index]) + missing + Array(layout[index...])
+  }
 }
 
 extension HomeSectionSetting {
@@ -504,6 +534,12 @@ final class AppSettings: @unchecked Sendable {
     if !storedKeys.contains(SettingsValues.CodingKeys.releasesNotifyNotOnList.stringValue),
        let legacy = defaults.object(forKey: "tsumi.services.releasesNotify.notOnList") as? Bool {
       values.releasesNotifyNotOnList = legacy
+      changed = true
+    }
+    // Layout of a version without My Lists: its rows are added once, they can then be removed.
+    if storedKeys.contains(SettingsValues.CodingKeys.homeSections.stringValue),
+       !storedKeys.contains(SettingsValues.CodingKeys.homeLibraryRows.stringValue) {
+      values.homeSections = HomeSectionSetting.withLibraryRows(values.homeSections)
       changed = true
     }
     return changed

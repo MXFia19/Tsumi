@@ -1,6 +1,8 @@
 import { generalDefaults, historyDefaults, queryDefaults, notifyDefaults } from './util.js'
 import { staleKeys, staleMappingKeys, QUERY_LIMITS, UNPRUNED_QUERIES, isTmdbCopy, tmdbPollution, sameKind } from './cachepolicy.js'
 import { parseDateOnly } from './dates.js'
+import { withLibrary } from './library/logic.js'
+import { library, libraryReady } from './library/store.js'
 import { writable } from 'simple-store-svelte'
 import equal from 'fast-deep-equal/es6'
 import rfdc from 'rfdc'
@@ -487,6 +489,8 @@ class Cache {
       }
     }
     this.#pruneLoaded(cacheMap)
+    await libraryReady()
+    this.#fillLibrary(cacheMap.get(caches.MEDIA_CACHE.key))
     cacheTypes.forEach(({ key, writable }) => writable(cacheMap.get(key.key)))
 
     const batchWriter = getBatchWriter(this.cacheID)
@@ -531,6 +535,8 @@ class Cache {
       })
     })
 
+    this.subscribers.push(this.#followLibrary())
+
     debug('Caches have successfully been loaded!')
     this.#refreshCleaned()
   }
@@ -572,6 +578,41 @@ class Cache {
     } catch (error) {
       debug('Failed to prune the caches', error)
     }
+  }
+
+  /**
+   * Movies and series of TMDB get their list entry from the library (modules/library), which can have changed since they
+   * were cached (another profile, a list synced from a tracker).
+   * @param {Record<string, any>} medias loaded media cache
+   */
+  #fillLibrary (medias) {
+    const filled = []
+    for (const [id, media] of Object.entries(medias || {})) {
+      const updated = withLibrary(media, library.value)
+      if (updated === media) continue
+      medias[id] = updated
+      filled.push([id, updated])
+    }
+    putMany(this.cacheID, caches.MEDIA_CACHE, filled).catch(error => debug('Failed to write the media of the library', error))
+  }
+
+  /** Cached media follow the changes of the library: cards, details and episode lists read them. */
+  #followLibrary () {
+    let known = library.value
+    return library.subscribe(entries => {
+      const previous = known
+      known = entries
+      const changed = [...new Set([...Object.keys(previous), ...Object.keys(entries)])].filter(key => previous[key] !== entries[key])
+      const updates = []
+      for (const key of changed) {
+        const id = `tmdb-${(entries[key] || previous[key]).id}`
+        const media = mediaCache.value[id]
+        // The cache may hold the show of the same id instead of the movie: withLibrary looks for its own entry.
+        const updated = media && withLibrary(media, entries)
+        if (updated && updated !== media) updates.push([id, updated])
+      }
+      if (updates.length) mediaCache.update(current => Object.assign(current, Object.fromEntries(updates)))
+    })
   }
 
   /** AniList media cleaned of TMDB data at startup, queried again once the app has started. */
@@ -854,9 +895,11 @@ class Cache {
           airingSchedule: media.airingSchedule || existing.airingSchedule
         }
         if (listsExpected && !listsKnown && 'mediaListEntry' in existing) updated.mediaListEntry = existing.mediaListEntry
+        // Movies and series of TMDB: their list entry is the one of the library (modules/library).
+        const filled = withLibrary(updated, library.value)
         // Unchanged media keep their object: the store subscriber only writes entries whose reference changed.
-        if (media === cached || equal(updated, cached)) continue
-        current[id] = updated
+        if (media === cached || equal(filled, cached)) continue
+        current[id] = filled
       }
       return current
     })

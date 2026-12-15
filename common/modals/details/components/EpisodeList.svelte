@@ -53,11 +53,23 @@
   import { tmdbClient } from '@/modules/tmdb.js'
   import { anilistClient } from '@/modules/anilist.js'
   import { toast } from 'svelte-sonner'
-  import { ListPlus } from 'lucide-svelte'
+  import { ListPlus, Eye, EyeOff } from 'lucide-svelte'
   import { state as w2gState, queueEpisode, queueResultText } from '@/routes/w2g/components/session.js'
   import { mediaCache, cachedCopy } from '@/modules/cache.js'
   import { mediaKey } from '@/modules/cachepolicy.js'
   import { hidesEpisode, spoilerText } from '@/modules/spoilers.js'
+  import { library } from '@/modules/library/store.js'
+  import { entryOf, isTrackable, setProgress } from '@/modules/library/library.js'
+
+  // Movies and series of TMDB: episodes marked watched or unwatched from the list (modules/library).
+  $: libraryEntry = entryOf(media, $library)
+  $: seenEpisodes = libraryEntry?.status ? libraryEntry.progress : 0
+  /** Every episode before the last one watched counts as watched: the button says what it changes. */
+  function watchedTip (seen, episode) {
+    if (media.format === 'MOVIE') return seen ? 'Mark as not watched' : 'Mark as watched'
+    if (seen) return episode < seenEpisodes ? 'Mark as not watched from here' : 'Mark as not watched'
+    return episode > seenEpisodes + 1 ? 'Mark as watched up to here' : 'Mark as watched'
+  }
 
   /** Watch Together "Add to Watch Together queue" on an episode card. */
   function addToW2GQueue (episode) {
@@ -398,7 +410,7 @@
                 {/if}
 
                 <div class='h-full w-full px-20 pt-15 d-flex flex-column'>
-                  <div class='w-full d-flex flex-row mb-15'>
+                  <div class='w-full d-flex flex-row mb-15' class:align-items-center={isTrackable(media)}>
                     <div class='text-white font-weight-bold font-size-16 overflow-hidden title'>
                       {#if shownTitle && !new RegExp(`(?<![\\d.])${episode}(?![\\d.])`).test(shownTitle) && media?.episodes !== 1}{episode}. {/if}{shownTitle || 'Episode ' + episode}
                     </div>
@@ -407,15 +419,27 @@
                         {shownLength}m
                       </div>
                     {/if}
+                    {#if !unreleased && isTrackable(media)}
+                      {@const seen = episode <= seenEpisodes}
+                      <button type='button' class='btn btn-sm btn-square d-flex align-items-center justify-content-center flex-shrink-0 ml-5' class:ml-auto={!shownLength}
+                        title={watchedTip(seen, episode)} aria-label={watchedTip(seen, episode)} aria-pressed={seen}
+                        use:click={() => setProgress(media, seen ? episode - 1 : episode)}>
+                        {#if seen}
+                          <EyeOff size='1.5rem' />
+                        {:else}
+                          <Eye size='1.5rem' />
+                        {/if}
+                      </button>
+                    {/if}
                     {#if $w2gState && !unreleased}
-                      <button type='button' class='btn btn-sm btn-square d-flex align-items-center justify-content-center flex-shrink-0 ml-5 w2g-queue-add' class:ml-auto={!shownLength}
+                      <button type='button' class='btn btn-sm btn-square d-flex align-items-center justify-content-center flex-shrink-0 ml-5 w2g-queue-add' class:ml-auto={!shownLength && !isTrackable(media)}
                         title='Add to Watch Together queue' aria-label='Add episode {episode} to Watch Together queue'
                         use:click={() => addToW2GQueue({ number: episode, season: currentEpisodes[index]?.season, localEpisode: currentEpisodes[index]?.localEpisode })}>
                         <ListPlus size='1.5rem' />
                       </button>
                     {/if}
                     {#if !unreleased}
-                      <DownloadButton {media} episode={{ number: episode, season: currentEpisodes[index]?.season, localEpisode: currentEpisodes[index]?.localEpisode, title: resolvedTitle, image }} class={shownLength || $w2gState ? 'ml-5' : 'ml-auto'} />
+                      <DownloadButton {media} episode={{ number: episode, season: currentEpisodes[index]?.season, localEpisode: currentEpisodes[index]?.localEpisode, title: resolvedTitle, image }} class={shownLength || $w2gState || isTrackable(media) ? 'ml-5' : 'ml-auto'} />
                     {/if}
                   </div>
                   {#if completed}

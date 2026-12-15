@@ -7,9 +7,12 @@
   import { click } from '@/modules/click.js'
   import { writable } from 'simple-store-svelte'
   import { toast } from 'svelte-sonner'
-  import { X, Bookmark, PencilLine } from 'lucide-svelte'
+  import { X, Bookmark, PencilLine, Plus } from 'lucide-svelte'
   import Helper from '@/modules/helper.js'
   import { requestErrorText } from '@/modules/requesterror.js'
+  import { library, libraryLists } from '@/modules/library/store.js'
+  import { entryOf, isTrackable, editEntry, removeEntry, createList } from '@/modules/library/library.js'
+  import { seasonEpisode } from '@/modules/library/logic.js'
   import Debug from 'debug'
   const debug = Debug('ui:scoring')
 
@@ -26,6 +29,33 @@
   let status = 'NOT IN LIST'
   let episode = 0
   let totalEpisodes = '?'
+
+  // Movies and series of TMDB: their list is on this device, with or without an account (modules/library).
+  $: tracked = isTrackable(media)
+  $: entry = tracked ? entryOf(media, $library) : null
+  $: isMovie = tracked && media.format === 'MOVIE'
+  $: place = entry?.seasons && episode > 0 ? seasonEpisode(entry.seasons, episode) : null
+  /** Custom lists of the title, and the name typed for a new one. */
+  let lists = []
+  let newList = ''
+
+  function toggleList (name) {
+    lists = lists.includes(name) ? lists.filter(other => other !== name) : [...lists, name]
+  }
+  function addList () {
+    const typed = newList.replace(/\s+/g, ' ').trim()
+    if (!typed) return
+    const name = $libraryLists.find(other => other.toLowerCase() === typed.toLowerCase()) || createList(typed)
+    if (name && !lists.includes(name)) lists = [...lists, name]
+    newList = ''
+  }
+
+  function saveTracked () {
+    addList()
+    // An episode typed without choosing a status: the title is being watched.
+    const chosen = status.includes('NOT IN LIST') ? (episode > 0 ? 'CURRENT' : null) : status
+    return editEntry(media, { status: chosen, score, lists, ...(isMovie ? {} : { progress: episode }) })
+  }
 
   const scoreName = {
     10: '(Masterpiece)',
@@ -45,15 +75,19 @@
     if (state.save || state.delete) {
       showModal.set(false)
       if (state.save) {
-        await saveEntry()
+        await (tracked ? saveTracked() : saveEntry())
       } else if (state.delete) {
-        await deleteEntry()
+        if (tracked) removeEntry(media)
+        else await deleteEntry()
       }
     } else {
-      score = (media.mediaListEntry?.score ? media.mediaListEntry?.score : 0)
+      // A favourite or a title of a custom list can be rated without being on the list.
+      score = (tracked ? entry?.score : media.mediaListEntry?.score) || 0
+      lists = entry?.lists || []
+      newList = ''
       status = (media.mediaListEntry?.status ? media.mediaListEntry?.status : 'NOT IN LIST')
       episode = (media.mediaListEntry?.progress ? media.mediaListEntry?.progress : 0)
-      totalEpisodes = (getMediaMaxEp(media) ? `${getMediaMaxEp(media)}` : '?')
+      totalEpisodes = `${entry?.total || getMediaMaxEp(media) || '?'}`
       showModal.set(!$showModal)
     }
   }
@@ -173,7 +207,7 @@
   function handleEpisodes (event) {
     const enteredValue = event.currentTarget.value
     if (/^\d+$/.test(enteredValue)) {
-      const maxEpisodes = getMediaMaxEp(media) || (media.status === 'RELEASING' ? 12 : 0)
+      const maxEpisodes = entry?.total || getMediaMaxEp(media) || (tracked ? Infinity : media.status === 'RELEASING' ? 12 : 0)
       if (parseInt(enteredValue) > maxEpisodes) {
         episode = maxEpisodes
         event.currentTarget.value = episode
@@ -201,14 +235,14 @@
 </script>
 
 <div class='score-dropdown {viewAnime ? 'z-10' : 'z-1'} {$$restProps.class}' class:ml-10={!$$restProps.class}>
-  <button type='button' id='list-btn' data-toggle='tooltip' data-placement={previewAnime ? 'top-right' : 'top'} data-target-breakpoint='md' data-title='List Editor' class='btn scoring-btn font-size-{viewAnime ? '20 btn-lg' : '16'} btn-square shadow-none border-0 d-flex align-items-center justify-content-center' class:bg-dark-light={!previewAnime} use:click={() => toggleModal({ toggle: !$showModal })} disabled={!Helper.isAuthorized()}>
+  <button type='button' id='list-btn' data-toggle='tooltip' data-placement={previewAnime ? 'top-right' : 'top'} data-target-breakpoint='md' data-title='List Editor' class='btn scoring-btn font-size-{viewAnime ? '20 btn-lg' : '16'} btn-square shadow-none border-0 d-flex align-items-center justify-content-center' class:bg-dark-light={!previewAnime} use:click={() => toggleModal({ toggle: !$showModal })} disabled={!tracked && !Helper.isAuthorized()}>
     {#if media?.mediaListEntry}
       <PencilLine size='1.7rem' />
     {:else}
       <Bookmark size='1.7rem' />
     {/if}
   </button>
-  {#if Helper.isAuthorized()}
+  {#if tracked || Helper.isAuthorized()}
     <div bind:this={scoringModal} class='modal scoring position-absolute bg-very-dark shadow-lg rounded-3 p-20 z-30 {$showModal ? 'visible' : 'invisible'} {!previewAnime && !viewAnime ? `banner ${SUPPORTS.isAndroid ? 'ml--255' : ''}` : !previewAnime ? 'viewAnime' : 'previewAnime'} {(!previewAnime || !viewAnime) ? 'w-auto h-auto' : ''}' use:click={() => {}}>
       <div class='d-flex justify-content-between align-items-center mb-2'>
         <h5 class='font-weight-bold'>List Editor</h5>
@@ -220,22 +254,24 @@
           <select class='form-control bg-dark-light' class:noList={status?.includes('NOT IN LIST')} id='status' required bind:value={status}>
             <option value='NOT IN LIST' selected disabled hidden>Not on List</option>
             <option value='CURRENT'>Watching</option>
-            <option value='PLANNING'>Planning</option>
+            <option value='PLANNING'>{tracked ? 'Watch Later' : 'Planning'}</option>
             <option value='COMPLETED'>Completed</option>
             <option value='PAUSED'>Paused</option>
             <option value='DROPPED'>Dropped</option>
             <option value='REPEATING'>Rewatching</option>
           </select>
         </div>
-        <div class='form-group'>
-          <label class='d-block mb-5' for='episode'>Episode</label>
-          <div class='d-flex'>
-            <input class='form-control bg-dark-light w-full' type='number' id='episode' bind:value={episode} on:input={handleEpisodes} />
-            <div>
-              <span class='total-episodes position-absolute text-right pointer-events-none'>/ {totalEpisodes}</span>
+        {#if !isMovie}
+          <div class='form-group'>
+            <label class='d-block mb-5' for='episode'>Episode{#if place}<span class='text-muted ml-10'>Season {place.season}, episode {place.number}</span>{/if}</label>
+            <div class='d-flex'>
+              <input class='form-control bg-dark-light w-full' type='number' id='episode' bind:value={episode} on:input={handleEpisodes} />
+              <div>
+                <span class='total-episodes position-absolute text-right pointer-events-none'>/ {totalEpisodes}</span>
+              </div>
             </div>
           </div>
-        </div>
+        {/if}
         <div class='form-group'>
           <label class='d-block mb-5' for='score'>Your Score</label>
           <input class='w-full p-2 bg-dark-light' type='range' id='score' min='0' max='10' bind:value={score} />
@@ -247,9 +283,25 @@
             <span class='ml-5'>{scoreName[score]}</span>
           </div>
         </div>
+        {#if tracked && !previewAnime}
+          <div class='form-group'>
+            <label class='d-block mb-5' for='new-list'>My Lists</label>
+            {#if $libraryLists.length}
+              <div class='d-flex flex-wrap lists overflow-y-auto mb-5'>
+                {#each $libraryLists as name (name)}
+                  <button type='button' class='btn btn-sm rounded-2 mr-5 mb-5 shadow-none text-truncate {lists.includes(name) ? 'btn-secondary text-dark' : 'bg-dark-light'}' aria-pressed={lists.includes(name)} title={name} use:click={() => toggleList(name)}>{name}</button>
+                {/each}
+              </div>
+            {/if}
+            <form class='d-flex' on:submit|preventDefault={addList}>
+              <input class='form-control bg-dark-light w-full' type='text' id='new-list' maxlength='60' placeholder='New list' autocomplete='off' bind:value={newList} />
+              <button type='submit' class='btn btn-square ml-5 flex-shrink-0 d-flex align-items-center justify-content-center' title='Create the list' aria-label='Create the list' disabled={!newList.trim()}><Plus size='1.7rem' /></button>
+            </form>
+          </div>
+        {/if}
       </div>
       <div class='d-flex justify-content-center'>
-        {#if !status.includes('NOT IN LIST') && media?.mediaListEntry}
+        {#if (tracked ? entry?.status : !status.includes('NOT IN LIST') && media?.mediaListEntry)}
           <button type='button' class='btn btn-delete btn-secondary text-dark mr-20 font-weight-bold shadow-none d-flex align-items-center justify-content-center' use:click={() => toggleModal({ delete: true })}><span>Delete</span></button>
         {/if}
         <button type='button' class='btn btn-save btn-secondary text-dark font-weight-bold shadow-none d-flex align-items-center justify-content-center' use:click={() => toggleModal({ save: true })}><span>Save</span></button>
@@ -271,6 +323,13 @@
       color: white !important;
       background: darkgreen !important;
     }
+  }
+  .lists {
+    max-height: 9rem;
+    max-width: 30rem;
+  }
+  .lists .btn {
+    max-width: 14rem;
   }
   .total-episodes {
     margin-top: 0.65rem;

@@ -130,7 +130,6 @@ struct BrowseDetailActions: View {
 
   var body: some View {
     let media = model.live
-    let entry = BrowseMediaInfo.entry(media)
     // TMDB movies: release alert bell (Services/MovieAlertsService.swift) and the upcoming release days.
     let movieAlert = BrowseMovieAlert.showsBell(media, days: model.movieReleaseDays)
     VStack(alignment: .leading, spacing: 10) {
@@ -139,7 +138,7 @@ struct BrowseDetailActions: View {
       } label: {
         HStack(spacing: 8) {
           Image(systemName: "play.fill")
-          Text(BrowseMediaInfo.playButtonText(entry))
+          Text(BrowseMediaInfo.detailPlayText(media))
             .fontWeight(.bold)
         }
         .font(.headline)
@@ -160,11 +159,12 @@ struct BrowseDetailActions: View {
       }
       // "Resume Episode 5 at 12:34 (from PC)": cross-device resume (BrowseRemoteResume.swift).
       .modifier(BrowseRemoteResume(media: media))
-      // Wrapping row: up to seven 44 pt buttons plus the share links do not fit the width of an iPhone.
+      // Wrapping row: up to eight 44 pt buttons plus the share links do not fit the width of an iPhone.
       BrowseFlowLayout(spacing: 10, lineSpacing: 10) {
         if BrowseMediaInfo.canEditList(media) {
           BrowseListEditorButton(media: media)
         }
+        LibraryWatchLaterButton(media: media)
         if BrowseMediaInfo.canFavourite(media) {
           BrowseFavouriteButton(media: media)
         }
@@ -183,6 +183,12 @@ struct BrowseDetailActions: View {
         if media.status != .notYetReleased {
           W2GQueueAddButton {
             Task { @MainActor in
+              if LibraryStore.isTrackable(media) {
+                // A completed title is not started over by adding it to the queue.
+                let episode = await LibraryStore.shared.episodeToPlay(media, restart: false)
+                WatchTogetherClient.shared.addToQueue(media: media, episode: episode)
+                return
+              }
               let episode = await MediaListService.shared.startEpisode(for: media)
               WatchTogetherClient.shared.addToQueue(media: media, episode: EpisodeRef(number: max(episode, 0)))
             }

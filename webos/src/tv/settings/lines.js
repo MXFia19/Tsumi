@@ -122,7 +122,7 @@ function account (s, state) {
     group('Profile'),
     action('profile', viewer ? `${viewer.name} · ${Helper.isAniAuth() ? 'AniList' : 'MyAnimeList'}` : 'Not logged in', viewer ? 'Switch account or log out' : 'Log in with AniList or MyAnimeList', () => modal.open(modal.PROFILE), { image: Helper.getUserAvatar() || null, avatar: true, chevron: true }),
     group('Your list'),
-    toggle(s, 'playerAutocomplete', 'Update my list', 'Count an episode as watched on your account near its end.')
+    toggle(s, 'playerAutocomplete', 'Update my list', 'Count an episode or a movie as watched on your list near its end.')
   ]
   if (s.playerAutocomplete) {
     const percents = withCurrent([50, 60, 70, 75, 80, 85, 90, 95, 100].map(value => [value, `${value} %`]), Number(s.playerAutocompleteThreshold), value => `${value} %`)
@@ -152,6 +152,7 @@ function account (s, state) {
     lines.push(action('simkl-account', `Connected${simkl.user ? ` as ${simkl.user}` : ''}`, 'Disconnect Simkl', simklUnlink, {
       confirm: { title: 'Disconnect Simkl?', text: ['Tsumi will stop scrobbling to your Simkl account.'], button: 'Disconnect', danger: true }
     }))
+    lines.push(toggle(s, 'simklLibrary', 'Sync my movies and series', 'My list and your Simkl lists stay together. Only what you change in Tsumi is sent.'))
     lines.push(toggle(s, 'simklScrobble', 'Scrobble to Simkl', 'Simkl shows what you are watching and marks it watched past 80 %.'))
     if (s.simklScrobble) lines.push(toggle(s, 'simklScrobbleAnime', 'Anime too', 'Also scrobble the anime, not only the shows and movies.'))
   } else {
@@ -168,6 +169,7 @@ function account (s, state) {
     lines.push(action('mdblist-account', `Connected${mdblist.user ? ` as ${mdblist.user}` : ''}`, 'Disconnect MDBList', mdblistUnlink, {
       confirm: { title: 'Disconnect MDBList?', text: ['Tsumi will stop scrobbling to MDBList and forget your API key.'], button: 'Disconnect', danger: true }
     }))
+    lines.push(toggle(s, 'mdblistLibrary', 'Sync my movies and series', 'My list and your MDBList history and watchlist stay together. Only what you change in Tsumi is sent.'))
     lines.push(toggle(s, 'mdblistScrobble', 'Scrobble to MDBList', 'MDBList marks the shows and movies watched past 80 % and keeps your progress.'))
     if (s.mdblistScrobble) lines.push(toggle(s, 'mdblistScrobbleAnime', 'Anime too', 'Also scrobble the anime, not only the shows and movies.'))
   } else if (mdblist.state === 'linking') {
@@ -255,11 +257,11 @@ const WESTERN_TYPES = [['Both', 'Shows and movies'], ['TV Shows', 'Shows'], ['Mo
 /** Sorts of a home section (HomeSections.svelte): the user's lists have their own. */
 function sortsOf (title) {
   const list = [...SORTS]
-  if (/(Continue Watching|(?:Re)?watching List|Completed List|Paused List|Planning List|Dropped List)/i.test(title)) {
+  if (/(Continue Watching|(?:Re)?watching List|Completed List|Paused List|Planning List|Dropped List|Watch Later)/i.test(title)) {
     if (/Completed List/i.test(title)) list.push(['FINISHED_ON_DESC', 'Completed date'])
-    if (!/Planning List/i.test(title)) list.push(['STARTED_ON_DESC', 'Start date'])
+    if (!/Planning List|Watch Later/i.test(title)) list.push(['STARTED_ON_DESC', 'Start date'])
     list.push(['UPDATED_TIME_DESC', 'Last updated'])
-    if (!/(Completed|Planning) List/i.test(title)) list.push(['PROGRESS_DESC', 'Your progress'])
+    if (!/(Completed|Planning) List|Watch Later/i.test(title)) list.push(['PROGRESS_DESC', 'Your progress'])
     if (/(Completed|Dropped) List/i.test(title)) list.push(['USER_SCORE_DESC', 'Your score'])
   }
   return list

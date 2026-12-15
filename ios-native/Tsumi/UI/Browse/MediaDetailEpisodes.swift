@@ -3,8 +3,8 @@ import UIKit
 
 // modals/details/components/EpisodeList.svelte: episode list of the details (thumbnail, number and title,
 // length, summary, air date, watch progress, filler / recap mark, completed / next / unreleased states,
-// Dub / Sub airing rows with the Card Audio setting), reverse order, season picker for TMDB shows. Tap plays
-// the episode, long press opens the extension picker.
+// Dub / Sub airing rows with the Card Audio setting), reverse order, season picker for TMDB shows, "Mark as watched" for
+// the movies and series of My Lists. Tap plays the episode, long press opens the extension picker.
 
 @MainActor
 struct BrowseDetailEpisodes: View {
@@ -21,6 +21,7 @@ struct BrowseDetailEpisodes: View {
     let showDub = ServiceSettingsExtras.cardAudio
     let now = Date()
     let spoilerValues = AppSettings.shared.values
+    let seen = LibraryEpisodeMark.seenEpisodes(media)
     VStack(alignment: .leading, spacing: 18) {
       if !model.episodesLoaded {
         header(count: nil)
@@ -39,6 +40,7 @@ struct BrowseDetailEpisodes: View {
           ForEach(model.displayedEpisodes(now: now)) { episode in
             // Spoiler protection (Core/SpoilerProtection.swift), counted like the list progress.
             let spoilers = EpisodeSpoilers(entry: entry, episode: episode.number + zeroOffset, values: spoilerValues)
+            let mark = seen.map { LibraryEpisodeMark(media: media, episode: episode.number, seenEpisodes: $0) }
             BrowseEpisodeRow(
               media: media,
               episode: episode,
@@ -48,7 +50,8 @@ struct BrowseDetailEpisodes: View {
               percent: watched ? 0 : (percents[episode.number] ?? 0),
               now: now,
               dub: showDub ? model.dubAirings[episode.number] : nil,
-              spoilers: spoilers
+              spoilers: spoilers,
+              mark: mark
             )
             .padding(.horizontal, 16)
           }
@@ -135,6 +138,8 @@ struct BrowseEpisodeRow: View {
   var dub: DubEpisodeAiring? = nil
   /// Spoiler protection: blurred thumbnail, no duration, description placeholder (the title is replaced by the list).
   var spoilers: EpisodeSpoilers = .none
+  /// "Mark as watched" of the movies and series of My Lists, nil for anime.
+  var mark: LibraryEpisodeMark? = nil
 
   private var unreleased: Bool {
     guard media.status != .finished else { return false }
@@ -205,6 +210,7 @@ struct BrowseEpisodeRow: View {
     .accessibilityAction(named: "Choose Extension") {
       play(force: true)
     }
+    .modifier(LibraryEpisodeMarkAction(mark: unreleased ? nil : mark))
   }
 
   private var borderColor: Color? {
@@ -248,6 +254,9 @@ struct BrowseEpisodeRow: View {
         Text("\(length)m")
           .font(.caption)
           .foregroundStyle(BrowsePalette.muted)
+      }
+      if !unreleased, let mark {
+        LibraryEpisodeMarkButton(mark: mark)
       }
       // Watch Together "Add to Watch Together queue".
       if !unreleased {

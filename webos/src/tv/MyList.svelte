@@ -1,6 +1,7 @@
 <script context='module'>
-  // My list: the lists of the AniList or MyAnimeList account, one row each (the rows of modules/sections.js the PC home
-  // can show). They load again when the lists change, like the rows of the home page.
+  // My list: the movies & series library of this TV (modules/library), then the lists of the AniList or MyAnimeList
+  // account, one row each (the rows of modules/sections.js the PC home can show). They load again when the lists change,
+  // like the rows of the home page.
   import SectionsManager, { sections } from '@/modules/sections.js'
   import { uniqueStore } from '@/modules/util.js'
   import Helper from '@/modules/helper.js'
@@ -45,6 +46,23 @@
   import { modal } from '@/modules/navigation.js'
   import Row from './Row.svelte'
   import { row, rows } from './focus.js'
+  import { library, libraryLists } from '@/modules/library/store.js'
+  import { libraryCards, cardLabel } from '@/modules/library/sections.js'
+  import { continueWatching, filterEntries, sortEntries } from '@/modules/library/logic.js'
+
+  // Movies and series: with or without an account, the biggest lists cut at SIZE like the others.
+  const LIBRARY = [
+    ['Continue watching', entries => continueWatching(entries)],
+    ['Watch later', entries => filterEntries(entries, { status: 'PLANNING' })],
+    ['Favourites', entries => filterEntries(entries, { favourite: true })],
+    ['Completed', entries => filterEntries(entries, { status: 'COMPLETED' })],
+    ['Paused', entries => filterEntries(entries, { status: 'PAUSED' })],
+    ['Dropped', entries => filterEntries(entries, { status: 'DROPPED' })]
+  ]
+  $: libraryRows = [...LIBRARY, ...$libraryLists.map(name => [name, entries => filterEntries(entries, { list: name })])]
+    .map(([label, pick]) => ({ label, entries: sortEntries(pick(Object.values($library)), 'UPDATED_TIME_DESC').slice(0, SIZE) }))
+    .filter(({ entries }) => entries.length)
+    .map(({ label, entries }) => ({ label: `Movies & series · ${label}`, entries: libraryCards(entries, cardLabel).map(card => ({ media: card.data, caption: card.label })) }))
 
   const signedIn = Helper.isAuthorized()
   const account = Helper.isAniAuth() ? 'AniList' : 'MyAnimeList'
@@ -52,16 +70,21 @@
 
 <div class='tv-list' data-page use:rows>
   <h1>My list</h1>
-  {#if signedIn}
-    <div class='account'>Your {account} lists</div>
+  {#if signedIn || libraryRows.length}
+    <div class='account'>{[libraryRows.length && 'Your movies and series', signedIn && `your ${account} lists`].filter(Boolean).join(' and ').replace(/^y/, 'Y')}</div>
     <div class='rows'>
-      {#each $shown as section (section.preview)}
-        <Row title={section.label} {section} size={SIZE} />
+      {#each libraryRows as { label, entries } (label)}
+        <Row title={label} {entries} />
       {/each}
+      {#if signedIn}
+        {#each $shown as section (section.preview)}
+          <Row title={section.label} {section} size={SIZE} />
+        {/each}
+      {/if}
       <div class='end'></div>
     </div>
   {:else}
-    <p class='hint'>Log in with AniList or MyAnimeList to see your lists here: what you are watching, what you plan to watch, what you finished.</p>
+    <p class='hint'>Choose Watch later on a movie or a series, or start one: it shows up here. Log in with AniList or MyAnimeList to see your anime lists too.</p>
     <div class='buttons' data-row use:row={{ menu: true }}>
       <div class='button' data-item use:click={() => modal.open(modal.PROFILE)}><LogIn size='3rem' /><span>Log in</span></div>
     </div>

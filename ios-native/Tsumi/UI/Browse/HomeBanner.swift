@@ -345,6 +345,7 @@ struct BrowseBannerButtons: View {
       if BrowseMediaInfo.canEditList(media) {
         BrowseListEditorButton(media: media)
       }
+      LibraryWatchLaterButton(media: media)
       if BrowseMediaInfo.canFavourite(media) {
         BrowseFavouriteButton(media: media)
       }
@@ -352,14 +353,14 @@ struct BrowseBannerButtons: View {
   }
 }
 
-/// Heart button (AniList favourite).
+/// Heart button (AniList favourite, My Lists for movies and series).
 @MainActor
 struct BrowseFavouriteButton: View {
   let media: Media
   var size: CGFloat = 44
 
   var body: some View {
-    // Observable (BrowseFavouriteStore): every heart and menu entry of the media updates together.
+    // Observable (BrowseFavouriteStore, LibraryStore): every heart and menu entry of the media updates together.
     let value = BrowseActions.isFavourite(media)
     let label: String = value ? "Unfavourite" : "Favourite"
     Button {
