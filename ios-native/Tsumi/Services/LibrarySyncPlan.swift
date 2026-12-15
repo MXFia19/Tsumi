@@ -272,10 +272,11 @@ enum LibrarySyncPlan {
       entry.at = max(entry.at, watchedAt(row))
       watched[key] = entry
     }
-    for key in Array(watched.keys) {
-      watched[key]?.episodes = watched[key]?.episodes?.mapValues { $0.sorted() }
+    next.watched = watched.mapValues { entry -> RemoteWatched in
+      var sorted = entry
+      sorted.episodes = entry.episodes?.mapValues { $0.sorted() }
+      return sorted
     }
-    next.watched = watched
     return next
   }
 
