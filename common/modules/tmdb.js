@@ -5,6 +5,7 @@ import { releaseRegions, movieReleaseNodes, MOVIE_WINDOW_DAYS } from '@/modules/
 import { TTL, expiresIn, tmdbDetailsTtl, tmdbSeasonTtl, isTmdbCopy } from '@/modules/cachepolicy.js'
 import { toLocalDate } from '@/modules/dates.js'
 import { ANIMAP_URL, ANIME_LISTS_URL, animeListEntries } from '@/modules/animemap.js'
+import { peopleOf } from '@/modules/people/logic.js'
 import { status } from '@/modules/networking.js'
 import Debug from 'debug'
 const debug = Debug('ui:tmdb')
@@ -154,6 +155,8 @@ class TMDBClient {
             this.anilistToTmdb[item.anilist_id] = {
               id: tmdbId,
               type: item.media_type || (item.tmdb_movie_id ? 'MOVIE' : 'TV'),
+              kind: item.tmdb_movie_id ? 'movie' : 'tv', // of the id (a film of a show can have the id of the show)
+              idMal: item.mal_id,
               anime_planet_id: item.animeplanet_id || '',
               tvdb_id: item.tvdb_id,
               tvdb_season: item.tvdb_season,
@@ -753,6 +756,54 @@ class TMDBClient {
     if (normalized.length > 0) await cache.updateMedia(normalized)
 
     return { relations: [], recommendations: normalized }
+  }
+
+  /**
+   * Directors, creators, cast and writers of a title (an anime too, through its TMDB id), for the "Cast & Crew" list.
+   * @param {any} media
+   * @returns {Promise<import('@/modules/people/logic.js').Person[]>}
+   */
+  async getPeople (media) {
+    let id = media?.idTmdb
+    let type = media?.format === 'MOVIE' ? 'movie' : 'tv'
+    if (typeof media?.id === 'number') {
+      await this.animeMapLoaded()
+      const mapped = this.anilistToTmdb[media.id]
+      id = mapped?.id
+      type = mapped?.kind
+    }
+    if (!id) return []
+    const people = await cachedTmdb(`tmdb-credits-${type}-${id}`, async () => {
+      const data = type === 'movie'
+        ? await this.handleRequest(`/movie/${id}/credits`)
+        : await this.handleRequest(`/tv/${id}`, { append_to_response: 'aggregate_credits' })
+      return data ? peopleOf(data, type) : null
+    }, () => expiresIn(TTL.tmdbCredits))
+    return people || []
+  }
+
+  /**
+   * A person with their filmography, null when TMDB does not answer.
+   * @param {number} id
+   */
+  async getPerson (id) {
+    return cachedTmdb(`tmdb-person-${id}`, async () => {
+      const data = await this.handleRequest(`/person/${id}`, { append_to_response: 'combined_credits' })
+      if (!data?.id) return null
+      const fields = ['id', 'media_type', 'title', 'name', 'original_title', 'original_name', 'original_language', 'poster_path', 'backdrop_path', 'overview', 'genre_ids', 'vote_average', 'vote_count', 'popularity', 'release_date', 'first_air_date', 'adult', 'character', 'department', 'job']
+      const credit = (item) => Object.fromEntries(fields.filter(field => item[field] != null).map(field => [field, item[field]]))
+      return {
+        id: data.id,
+        name: data.name,
+        biography: data.biography || '',
+        birthday: data.birthday || null,
+        deathday: data.deathday || null,
+        birthplace: data.place_of_birth || null,
+        department: data.known_for_department || '',
+        image: data.profile_path || null,
+        credits: { cast: (data.combined_credits?.cast || []).map(credit), crew: (data.combined_credits?.crew || []).map(credit) }
+      }
+    }, () => expiresIn(TTL.tmdbPerson))
   }
 
   async getTrailer (media) {

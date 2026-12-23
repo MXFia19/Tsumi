@@ -11,6 +11,7 @@ import WPC from '@/modules/wpc.js'
 import { isRelevanceSort } from '@/modules/search/relevance.js'
 import { relevancePage, relevanceKey } from '@/modules/search/relevancesearch.js'
 import { librarySections } from '@/modules/library/sections.js'
+import { forYouSections } from '@/modules/foryou/sections.js'
 
 const lastSearched = cache.getEntry(caches.HISTORY, 'lastSearched')
 // Page info of the last schedule feed load (animeschedule.js). The search page no longer reads it: every row loading
@@ -324,6 +325,8 @@ function createSections () {
     }, { userList: true, continueWatching: true, disableHide: true, status_not }),
     // Movies & series of the library: continue watching, watch later, upcoming episodes
     ...librarySections(settings.value.homeSections),
+    // Suggestions from what the user liked
+    ...forYouSections(),
     createSection({
       title: 'Watching List',
       sort: 'UPDATED_TIME_DESC',

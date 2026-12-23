@@ -23,6 +23,10 @@ final class AppRouter {
   var selectedTab: AppTab = .home
   /// Details sheet (DetailsModal.svelte equivalent).
   var presentedMedia: Media?
+  /// Page of an actor, a director... over the details (PersonView).
+  private(set) var presentedPerson: PersonPage?
+  /// The pages the titles shown were opened from, for their button back to it.
+  private(set) var personTrail: [PersonStep] = []
   /// Set before switching to the Search tab to show a section's full list or a preset query.
   var pendingSearch: PendingSearch?
   var showNotifications = false
@@ -31,7 +35,33 @@ final class AppRouter {
   private init() {}
 
   func open(_ media: Media) {
+    if let current = presentedMedia {
+      if let person = presentedPerson {
+        person.openedMediaId = media.id
+        personTrail.append(PersonStep(media: current, person: person))
+      }
+    } else {
+      personTrail = []
+    }
+    presentedPerson = nil
     presentedMedia = media
+  }
+
+  /// A name of the "Cast & Crew" list: the page of the person, over the details of the title.
+  func openPerson(_ person: TitlePerson) {
+    guard presentedMedia != nil else { return }
+    presentedPerson = PersonPage(person)
+  }
+
+  func closePerson() {
+    presentedPerson = nil
+  }
+
+  /// From a title opened on the page of a person, back to that page as it was left.
+  func backToPerson() {
+    guard let step = personTrail.popLast() else { return }
+    presentedMedia = step.media
+    presentedPerson = step.person
   }
 
   func closeDetails() {
@@ -61,6 +91,12 @@ final class AppRouter {
     ShellState.shared.setPath(NavigationPath(), for: .search)
     show(.search)
   }
+}
+
+/// A title and the page of one of its people, opened over it.
+struct PersonStep {
+  let media: Media
+  let person: PersonPage
 }
 
 struct PendingSearch: Identifiable, Hashable {

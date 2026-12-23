@@ -85,6 +85,8 @@ struct SettingsValues: Codable, Equatable {
   var libraryNotify = true           // new episodes of the series being watched, or completed
   /// The home layout has (or had) the rows of the library: a layout saved before gets them once (AppSettings).
   var homeLibraryRows = true
+  /// Same for the "For You" rows.
+  var homeForYouRows = true
 
   // App
   var queryComplexity = "Complex"    // Complex | Simple (anilist.js queryComplexObjects)
@@ -111,7 +113,7 @@ struct SettingsValues: Codable, Equatable {
     case enableRPC, rpcSecondButton, rpcHideAdult
     case syncPlaybackPosition, traktScrobble, traktScrobbleAnime
     case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
-    case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows
+    case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows, homeForYouRows
     case queryComplexity, defaultExtension, starredExtension
     case downloadQuality, downloadMaxConcurrent
   }
@@ -135,7 +137,7 @@ struct SettingsValues: Codable, Equatable {
       .enableRPC, .rpcSecondButton, .rpcHideAdult,
       .syncPlaybackPosition, .traktScrobble, .traktScrobbleAnime,
       .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
-      .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows,
+      .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows, .homeForYouRows,
       .queryComplexity, .defaultExtension, .starredExtension,
       .downloadQuality, .downloadMaxConcurrent
     ]
@@ -230,6 +232,7 @@ extension SettingsValues {
     mdblistLibrary = container.svcLossyBool(.mdblistLibrary) ?? mdblistLibrary
     libraryNotify = container.svcLossyBool(.libraryNotify) ?? libraryNotify
     homeLibraryRows = container.svcLossyBool(.homeLibraryRows) ?? homeLibraryRows
+    homeForYouRows = container.svcLossyBool(.homeForYouRows) ?? homeForYouRows
 
     queryComplexity = container.settingsValue(String.self, .queryComplexity) ?? queryComplexity
     if let quality = container.settingsValue(String.self, .downloadQuality), ["highest", "1080", "720", "480", "360", "lowest"].contains(quality) {
@@ -257,6 +260,8 @@ struct HomeSectionSetting: Codable, Hashable, Identifiable {
     .init(title: "Continue Watching - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
     .init(title: "Watch Later - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
     .init(title: "Upcoming Episodes - Movies & Series", sort: "N/A", formats: []),
+    .init(title: "For You - Movies & Series", sort: "N/A", formats: []),
+    .init(title: "For You - Anime", sort: "N/A", formats: []),
     .init(title: "Anime - Trending now", sort: "N/A", formats: ["TV", "MOVIE"]),
     .init(title: "Western - Trending Now", sort: "N/A", formats: ["TV", "MOVIE"]),
     .init(title: "Anime - Recent Subs", sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"]),
@@ -269,12 +274,23 @@ struct HomeSectionSetting: Codable, Hashable, Identifiable {
 
 extension HomeSectionSetting {
   /// Rows of My Lists (homesections.js LIBRARY_ROWS), each hidden while it is empty.
-  static let libraryRows: [HomeSectionSetting] = defaults.filter { $0.title.hasSuffix(" - Movies & Series") }
+  static let libraryRows: [HomeSectionSetting] = defaults.filter { $0.title.hasSuffix(" - Movies & Series") && !$0.title.hasPrefix("For You - ") }
 
   /// A home layout saved before My Lists existed, with its rows after "Continue Watching" (first when it was removed).
   static func withLibraryRows(_ layout: [HomeSectionSetting]) -> [HomeSectionSetting] {
     let missing = libraryRows.filter { row in !layout.contains { $0.title == row.title } }
     let index = layout.firstIndex { $0.title == "Continue Watching" }.map { $0 + 1 } ?? 0
+    return Array(layout[..<index]) + missing + Array(layout[index...])
+  }
+
+  /// Rows of suggestions (homesections.js FOR_YOU_ROWS), each hidden while there is nothing to suggest.
+  static let forYouRows: [HomeSectionSetting] = defaults.filter { $0.title.hasPrefix("For You - ") }
+
+  /// A home layout saved before the suggestions existed, with their rows after the ones of what is being watched.
+  static func withForYouRows(_ layout: [HomeSectionSetting]) -> [HomeSectionSetting] {
+    let missing = forYouRows.filter { row in !layout.contains { $0.title == row.title } }
+    let watched = ["Continue Watching"] + libraryRows.map { $0.title }
+    let index = layout.lastIndex { watched.contains($0.title) }.map { $0 + 1 } ?? 0
     return Array(layout[..<index]) + missing + Array(layout[index...])
   }
 }
@@ -540,6 +556,12 @@ final class AppSettings: @unchecked Sendable {
     if storedKeys.contains(SettingsValues.CodingKeys.homeSections.stringValue),
        !storedKeys.contains(SettingsValues.CodingKeys.homeLibraryRows.stringValue) {
       values.homeSections = HomeSectionSetting.withLibraryRows(values.homeSections)
+      changed = true
+    }
+    // Same for the suggestions.
+    if storedKeys.contains(SettingsValues.CodingKeys.homeSections.stringValue),
+       !storedKeys.contains(SettingsValues.CodingKeys.homeForYouRows.stringValue) {
+      values.homeSections = HomeSectionSetting.withForYouRows(values.homeSections)
       changed = true
     }
     return changed

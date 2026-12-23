@@ -1,9 +1,8 @@
 import SwiftUI
 
 // Bottom of DetailsModal.svelte: Relations and Recommendations (ToggleList.svelte rows of SmallCards with
-// the relation type, or the recommendation likes sorted by rating), characters and staff (TMDB / AniList
-// details), external links. The Expandable Lists setting (toggleList) wraps the lists and collapses them to
-// one row with a Show More toggle.
+// the relation type, or the recommendation likes sorted by rating), cast and crew (TMDB), external links. The
+// Expandable Lists setting (toggleList) wraps the lists and collapses them to one row with a Show More toggle.
 
 @MainActor
 struct BrowseDetailBottom: View {
@@ -12,14 +11,13 @@ struct BrowseDetailBottom: View {
   var body: some View {
     let media = model.live
     VStack(alignment: .leading, spacing: 22) {
+      if !model.people.isEmpty {
+        BrowseExpandableList(title: "Cast & Crew", items: model.people, itemWidth: BrowsePersonCard.width) { person in
+          BrowsePersonCard(person: person)
+        }
+      }
       relationsSection(media)
       recommendationsSection(media)
-      if !media.characters.isEmpty {
-        BrowseCharacterRow(characters: media.characters)
-      }
-      if !media.staff.isEmpty {
-        BrowseStaffRow(staff: media.staff)
-      }
       BrowseExternalLinks(media: media)
         .padding(.horizontal, 16)
     }
@@ -176,75 +174,36 @@ struct BrowseToggleList<Content: View>: View {
   }
 }
 
-/// Characters (and their voice actors).
+/// A name of the "Cast & Crew" list: opens the page of the person (PersonView).
 @MainActor
-struct BrowseCharacterRow: View {
-  let characters: [MediaCharacter]
-
-  private var unique: [MediaCharacter] {
-    var seen = Set<String>()
-    return characters.filter { seen.insert($0.id).inserted }
-  }
-
-  var body: some View {
-    BrowseToggleList(title: "Characters") {
-      ForEach(unique) { character in
-        BrowsePersonCard(name: character.name, detail: character.actorName ?? character.role.map { BrowseText.capitalizedWords($0) }, image: character.image)
-      }
-    }
-  }
-}
-
-/// Staff and their roles.
-@MainActor
-struct BrowseStaffRow: View {
-  let staff: [MediaStaff]
-
-  private var unique: [MediaStaff] {
-    var seen = Set<String>()
-    return staff.filter { seen.insert($0.id).inserted }
-  }
-
-  var body: some View {
-    BrowseToggleList(title: "Staff") {
-      ForEach(unique) { person in
-        BrowsePersonCard(name: person.name, detail: person.role, image: person.image)
-      }
-    }
-  }
-}
-
 struct BrowsePersonCard: View {
-  let name: String
-  let detail: String?
-  let image: URL?
+  let person: TitlePerson
+
+  static let width: CGFloat = 100
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      ZStack {
-        Rectangle().fill(BrowsePalette.skeleton)
-        if image != nil {
-          BrowseImage([image], placeholder: BrowsePalette.skeleton)
-        } else {
-          Image(systemName: "person.fill")
-            .font(.largeTitle)
-            .foregroundStyle(BrowsePalette.dimmed)
+    Button {
+      AppRouter.shared.openPerson(person)
+    } label: {
+      VStack(alignment: .leading, spacing: 6) {
+        BrowsePersonPhoto(path: person.image, size: "w185")
+          .frame(width: Self.width, height: 146)
+        Text(person.name)
+          .font(.caption.weight(.bold))
+          .foregroundStyle(.white)
+          .lineLimit(2)
+        if !person.role.isEmpty {
+          Text(person.role)
+            .font(.caption2)
+            .foregroundStyle(BrowsePalette.muted)
+            .lineLimit(2)
         }
       }
-      .frame(width: 100, height: 140)
-      .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-      Text(name)
-        .font(.caption.weight(.bold))
-        .foregroundStyle(.white)
-        .lineLimit(2)
-      if let detail, !detail.isEmpty {
-        Text(detail)
-          .font(.caption2)
-          .foregroundStyle(BrowsePalette.muted)
-          .lineLimit(2)
-      }
+      .multilineTextAlignment(.leading)
+      .frame(width: Self.width, alignment: .topLeading)
+      .contentShape(Rectangle())
     }
-    .frame(width: 100, alignment: .topLeading)
+    .buttonStyle(BrowsePressableStyle())
   }
 }
 

@@ -59,7 +59,7 @@ enum ShellHomeSectionCatalog {
     if values.customSections.contains(where: { $0.title == title }) {
       return HomeSectionSetting(title: title, sort: "TRENDING_DESC", formats: ["TV", "MOVIE"])
     }
-    if let row = HomeSectionSetting.libraryRows.first(where: { $0.title == title }) { return row }
+    if let row = (HomeSectionSetting.libraryRows + HomeSectionSetting.forYouRows).first(where: { $0.title == title }) { return row }
     switch title {
     case "Anime - Recent Dubs", "Anime - Recent Subs":
       return HomeSectionSetting(title: title, sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"])

@@ -47,6 +47,7 @@ const debug = Debug('ui:history')
  * @property {string} TRAILER
  * @property {string} ANIME_DETAILS
  * @property {string} SORA_RESULT
+ * @property {string} PERSON
  */
 
 /** @type {import('simple-store-svelte').Writable<boolean>} */
@@ -167,6 +168,15 @@ export const modal = (() => {
       priority: 9,
       get siblings () {
         return []
+      }
+    },
+    // A person of the "Cast & Crew" list (modals/person/PersonModal.svelte), over the title it was opened from: closing
+    // it goes back to the title. Opening a title of the filmography closes both, Back restores them.
+    PERSON: {
+      id: 'person',
+      priority: 8,
+      get siblings () {
+        return [MODALS.ANIME_DETAILS]
       }
     },
     // Page of a module result opened as it is (modals/SoraResultModal.svelte): the server choice opens over it.

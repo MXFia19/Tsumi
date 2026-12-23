@@ -12,6 +12,7 @@ final class BrowseHomeModel {
   /// Incremented by pull to refresh: every row reloads its first page.
   private(set) var refreshToken = 0
   @ObservationIgnored private var rows: [String: BrowseSectionRowModel] = [:]
+  @ObservationIgnored private var forYouRows: [ForYouRow: ForYouRowModel] = [:]
 
   /// Row state survives scrolling (LazyVStack) and section rebuilds with the same title.
   func row(for section: HomeSection) -> BrowseSectionRowModel {
@@ -24,10 +25,23 @@ final class BrowseHomeModel {
     return created
   }
 
+  func suggestions(for row: ForYouRow) -> ForYouRowModel {
+    if let existing = forYouRows[row] { return existing }
+    let created = ForYouRowModel(row: row)
+    forYouRows[row] = created
+    return created
+  }
+
+  /// The suggestions that got no answer are asked for again (visit of Home, pull to refresh).
+  func retrySuggestions() {
+    for model in forYouRows.values { model.retry() }
+  }
+
   /// Pull to refresh: returns once the banner and the first page of every row are reloaded, so the spinner
   /// stays until the new content is in. The rows reload from their own tasks (keyed on refreshToken).
   func refresh() async {
     refreshToken += 1
+    retrySuggestions()
     await banner.load(force: true)
     // The row tasks restart on the next render: let them begin before waiting for them.
     try? await Task.sleep(nanoseconds: 150_000_000)
@@ -54,6 +68,8 @@ struct HomeView: View {
         ForEach(service.sections) { section in
           if let library = section.library {
             LibraryHomeRowView(row: library, variables: section.variables)
+          } else if let row = section.forYou {
+            ForYouHomeRowView(model: model.suggestions(for: row), refreshToken: model.refreshToken)
           } else {
             BrowseHomeSectionRow(row: model.row(for: section), reloadKey: reloadKey + "-\(service.feedRevision(forSection: section.title))")
           }
@@ -71,6 +87,7 @@ struct HomeView: View {
     }
     .navigationTitle("Home")
     .navigationBarTitleDisplayMode(.inline)
+    .onAppear { model.retrySuggestions() }
     .task(id: BrowseBannerModel.settingsKey) {
       await model.banner.load()
       // getTitles(true) every 5 minutes.

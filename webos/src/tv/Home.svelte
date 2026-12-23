@@ -37,6 +37,20 @@
     }
   })
 
+  // The suggestions follow the lists too (modules/foryou/sections.js): once loaded, or when nothing was found before.
+  for (const section of sections.value) {
+    const { forYou, preview } = section
+    forYou?.changes.subscribe(async (state) => {
+      if (!state || state === forYou.shown) return
+      const reload = !!forYou.shown
+      forYou.shown = state
+      const cards = preview.value
+      if (!cards) return
+      if (!reload && await Promise.resolve(cards[0]?.data).catch(() => null)) return
+      if (preview.value === cards) preview.value = section.load()
+    })
+  }
+
   const userRows = ['Continue Watching', 'Sequels You Missed', 'Stories You Missed', 'Planning List', 'Completed List', 'Paused List', 'Dropped List', 'Watching List', 'Rewatching List']
   if (Helper.getUser()) {
     uniqueStore(Helper.getClient().userLists).subscribe(async (value) => {

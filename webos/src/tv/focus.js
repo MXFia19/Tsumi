@@ -154,7 +154,7 @@ export function menu (node) {
  * @param {{ left?: () => void }} [options]
  */
 export function grid (node, options = {}) {
-  let { left } = options
+  let { left, up } = options
   function onKey (event) {
     const key = event.key
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return
@@ -172,6 +172,7 @@ export function grid (node, options = {}) {
       if (column < columns - 1 && list[index + 1]) focusItem(list[index + 1], 'nearest')
     } else if (key === 'ArrowUp') {
       if (index >= columns) focusItem(list[index - columns], 'center')
+      else up?.()
     } else {
       // The last line can be shorter: its last item then.
       const below = list[index + columns] || (Math.floor(index / columns) < Math.floor((list.length - 1) / columns) ? list[list.length - 1] : null)
@@ -180,7 +181,7 @@ export function grid (node, options = {}) {
   }
   node.addEventListener('keydown', onKey)
   return {
-    update (next = {}) { left = next.left },
+    update (next = {}) { ({ left, up } = next) },
     destroy () { node.removeEventListener('keydown', onKey) }
   }
 }

@@ -156,6 +156,8 @@ struct HomeSection: Identifiable {
   let loader: (_ page: Int, _ perPage: Int, _ variables: SectionQuery) async throws -> HomeSectionPage
   /// Row of My Lists (LibraryHomeRow): it follows the library by itself and is hidden while it is empty.
   var library: LibraryHomeRow? = nil
+  /// Row of suggestions: it follows the lists by itself and is hidden while there is nothing to suggest.
+  var forYou: ForYouRow? = nil
 
   func load(page: Int = 1, perPage: Int = 50) async throws -> HomeSectionPage {
     try await loader(page, perPage, variables)
@@ -178,6 +180,8 @@ final class HomeSectionsService {
     HomeSectionSetting(title: "Continue Watching - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
     HomeSectionSetting(title: "Watch Later - Movies & Series", sort: "UPDATED_TIME_DESC", formats: []),
     HomeSectionSetting(title: "Upcoming Episodes - Movies & Series", sort: "N/A", formats: []),
+    HomeSectionSetting(title: "For You - Movies & Series", sort: "N/A", formats: []),
+    HomeSectionSetting(title: "For You - Anime", sort: "N/A", formats: []),
     HomeSectionSetting(title: "Anime - Trending now", sort: "N/A", formats: ["TV", "MOVIE"]),
     HomeSectionSetting(title: "Western - Trending Now", sort: "N/A", formats: ["TV", "MOVIE"]),
     HomeSectionSetting(title: "Anime - Recent Subs", sort: "N/A", formats: ["TV", "MOVIE", "OVA", "ONA"]),
@@ -373,6 +377,17 @@ final class HomeSectionsService {
       catalog.append(HomeSection(title: row.title, kind: .media, isRSS: false, isUserList: true, isHidden: false, formats: [], variables: query, loader: { page, perPage, variables in
         await HomeSectionsService.libraryPage(row, page: page, perPage: perPage, variables: variables)
       }, library: row))
+    }
+
+    // Suggestions, one page each.
+    for row in ForYouRow.allCases {
+      var query = SectionQuery()
+      query.western = row == .western
+      catalog.append(HomeSection(title: row.title, kind: .media, isRSS: false, isUserList: true, isHidden: row == .anime && !authorized, formats: [], variables: query, loader: { page, _, _ in
+        if page > 1 { return HomeSectionPage.empty }
+        let cards = try await ForYouService.load(row)
+        return HomeSectionPage(media: cards.map { $0.media })
+      }, forYou: row))
     }
 
     // Common sections.

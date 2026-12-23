@@ -25,6 +25,7 @@
   import ConfirmButton from '@/components/inputs/ConfirmButton.svelte'
   import Helper from '@/modules/helper.js'
   import { click } from '@/modules/click.js'
+  import { markRows } from '@/components/cards/rows.js'
   import { page, modal, keepScroll } from '@/modules/navigation.js'
   import { sections } from '@/modules/sections.js'
   import { library, libraryLists } from '@/modules/library/store.js'
@@ -64,20 +65,6 @@
 
   function handleScroll ({ target }) {
     if (shown < entries.length && target.scrollTop + target.clientHeight > target.scrollHeight - 800) shown += PAGE_SIZE
-  }
-
-  /** Marks the cards at both ends of the rows: their preview stays inside the page (as on the Search page). */
-  function markRows (element) {
-    const mark = () => {
-      const items = [...element.children]
-      items.forEach((item, index) => {
-        item.classList.toggle('first-in-row', item.offsetTop !== items[index - 1]?.offsetTop)
-        item.classList.toggle('last-in-row', item.offsetTop !== items[index + 1]?.offsetTop)
-      })
-    }
-    const observer = new ResizeObserver(mark)
-    observer.observe(element)
-    return { update: () => requestAnimationFrame(mark), destroy: () => observer.disconnect() }
   }
 
   // Custom lists

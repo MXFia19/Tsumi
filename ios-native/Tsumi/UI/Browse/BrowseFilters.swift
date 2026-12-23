@@ -296,7 +296,7 @@ struct BrowseFilterContext: Equatable {
   /// Flags of a home section (sections.js variables: userList, missedList, completedList...).
   static func section(_ section: HomeSection) -> BrowseFilterContext {
     var context = BrowseFilterContext()
-    context.disableSearch = section.isRSS
+    context.disableSearch = section.isRSS || section.forYou != nil
     context.disableHide = section.isUserList
     context.lockSource = true
     context.userList = section.isUserList

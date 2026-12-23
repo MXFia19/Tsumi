@@ -35,7 +35,7 @@
   function toEntry (item, data) {
     if (!data) return null
     if (item?.type === 'episode' || (data.media && data.episode != null)) return data.media ? { media: data.media, episode: data } : null
-    return { media: data }
+    return { media: data, caption: item.label }
   }
 
   async function resolve (list) {

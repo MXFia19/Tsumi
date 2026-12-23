@@ -41,6 +41,8 @@ export const TTL = {
   malDubs: [100 * MINUTE, 200 * MINUTE],
   tmdbReleaseDates: [12 * HOUR], // digital release dates are often added late
   tmdbCollection: [WEEK],
+  tmdbCredits: [WEEK],
+  tmdbPerson: [3 * DAY, WEEK], // new titles get announced
   tmdbImagesFound: [4 * WEEK],
   tmdbImagesMissing: [3 * DAY] // logos and backdrops get added later
 }

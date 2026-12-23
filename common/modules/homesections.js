@@ -45,6 +45,23 @@ export function withLibraryRows (homeSections) {
   return [...sections.slice(0, index), ...missing, ...sections.slice(index)]
 }
 
+/** Rows of suggestions (modules/foryou/sections.js), each hidden while there is nothing to suggest. */
+export const FOR_YOU_ROWS = ['For You - Movies & Series', 'For You - Anime']
+
+/** Entries of the suggestion rows for the home layout. */
+export const forYouRows = () => FOR_YOU_ROWS.map(title => [title, 'N/A', []])
+
+/**
+ * A home layout saved before the suggestions existed, with their rows after the ones of what is being watched.
+ * @param {Array<[string, ...any[]]>} homeSections
+ */
+export function withForYouRows (homeSections) {
+  const sections = homeSections || []
+  const missing = forYouRows().filter(([title]) => !sections.some(entry => entry?.[0] === title))
+  const index = Math.max(...['Continue Watching', ...LIBRARY_ROWS].map(title => sections.findIndex(entry => entry?.[0] === title))) + 1
+  return [...sections.slice(0, index), ...missing, ...sections.slice(index)]
+}
+
 /**
  * The home layout without a section (a deleted custom section).
  * @param {Array<[string, ...any[]]>} homeSections

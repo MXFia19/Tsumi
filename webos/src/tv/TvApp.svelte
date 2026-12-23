@@ -55,6 +55,7 @@
   import WatchTogether from './WatchTogether.svelte'
   import PlayerPanel from './w2g/PlayerPanel.svelte'
   import Details from './Details.svelte'
+  import Person from './Person.svelte'
   import { yearReviewView } from '@/modules/yearreview/yearreview.js'
   // The theme of the windows of the PC app (profile, extensions, player): the PC Settings page loaded it, the TV has its own.
   import '@/modules/themes.js'
@@ -84,13 +85,13 @@
   // Back to a page (from the search, from My list...): the control focused there went with the page left, the focus goes
   // into the page shown. (The home page focuses its first title itself once its rows load.)
   let focusTimer
-  async function enterPage () {
+  async function enterPage (shown) {
     await tick()
     clearTimeout(focusTimer)
     focusTimer = setTimeout(() => {
       const active = document.activeElement
       if (!active || active === document.body || !active.isConnected) focusPage()
-    }, 150)
+    }, shown === page.HOME ? 4000 : 150) // Home: only if its first row is that slow, else a lower row would take the focus
   }
   $: enterPage($page)
   onDestroy(() => clearTimeout(focusTimer))
@@ -142,7 +143,9 @@
   })
 
   $: details = $modal[modal.ANIME_DETAILS]?.data
-  $: playing = $page === page.PLAYER && !details
+  /** Page of an actor, a director..., over the details. */
+  $: person = $modal[modal.PERSON]
+  $: playing = $page === page.PLAYER && !details && !person
 </script>
 
 <div class='tv-app' class:playing>
@@ -164,6 +167,9 @@
   </main>
   {#if details}
     {#key details}<Details media={details} />{/key}
+  {/if}
+  {#if person}
+    {#key person.openedAt}<Person opened={person} />{/key}
   {/if}
 </div>
 
@@ -248,6 +254,11 @@
     background: #fff;
     color: #0b0c0e;
     box-shadow: 0 0 0 .45rem #02a9ff !important;
+  }
+  /* The card of the sleep timer, read from the couch. */
+  .tv-player :global(.sleep-card) {
+    transform: scale(1.5);
+    transform-origin: bottom left;
   }
   /* The PC player leaves room for its sidebar: there is none here. */
   .tv-player :global(.player) {

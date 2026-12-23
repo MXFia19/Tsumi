@@ -172,6 +172,12 @@ struct PlayerView: View {
       // Hidden with the controls, like `.immersed .skip` in PlayerPage.svelte.
       skipButton(name)
     }
+
+    // Sleep timer: the last minute, then why the video is paused.
+    PlayerSleepCard(controller: controller)
+      .padding(.leading, 24)
+      .padding(.bottom, controlsVisible ? 104 : 28)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
   }
 
   private func upNextCard(_ upNext: PlayerUpNext) -> some View {

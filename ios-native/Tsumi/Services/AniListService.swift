@@ -4,6 +4,23 @@ import Foundation
 // Retry-After handling), search / discover, ID searches, user lists, mutations, notifications,
 // airing schedules, following, favourites and the batched `requestMediaID`.
 
+/// An anime and what AniList users recommend to the ones who liked it.
+struct AniListRecommended: Codable, Hashable {
+  var id: Int
+  var malId: Int?
+  var recommended: [AniListSuggestion]
+}
+
+struct AniListSuggestion: Codable, Hashable {
+  var id: Int
+  var malId: Int?
+  var genres: [String]
+  /// 0-100.
+  var averageScore: Int
+  var popularity: Int
+  var isAdult: Bool
+}
+
 /// Variables of the AniList `Page.media` queries (search / searchIDS / searchAllIDS).
 /// `sort == nil` means 'OMIT' (no sort argument).
 struct AniListVariables: Codable, Hashable {
@@ -360,6 +377,21 @@ final class AniListService: @unchecked Sendable {
     }
   }
   """
+
+  /// anilist.js recommendedBy, by AniList (`id`) or MyAnimeList (`idMal`) ids.
+  static func recommendedByQuery(_ argument: String) -> String { """
+  query($ids: [Int]) {
+    Page(page: 1, perPage: 25) {
+      media(\(argument): $ids, type: ANIME) {
+        id, idMal,
+        recommendations(sort: RATING_DESC, perPage: 25) {
+          nodes { rating, mediaRecommendation { id, idMal, type, genres, averageScore, popularity, isAdult } }
+        }
+      }
+    }
+  }
+  """
+  }
 
   static let favouriteMutation = """
   mutation($id: Int) {
@@ -950,6 +982,34 @@ final class AniListService: @unchecked Sendable {
     let ids = edges.compactMap { $0.dict("node")?.dict("mediaRecommendation")?.int("id") }
     await DiskCache.shared.set(key, ids, ttl: Self.randomTTL(1500...2000))
     return ids
+  }
+
+  /// What AniList users recommend to the ones who liked each of these titles, best rated first ("For You" row of Home,
+  /// ForYouService.swift). 25 titles at most.
+  func recommendedBy(ids: [Int], isMAL: Bool) async throws -> [AniListRecommended] {
+    let key = "al.recommendedBy." + (isMAL ? "mal." : "") + ids.map(String.init).joined(separator: ".")
+    if let cached = await DiskCache.shared.get(key, as: [AniListRecommended].self, allowExpired: !ServiceNetworkMonitor.shared.isOnline) { return cached }
+    let json = try await request(Self.recommendedByQuery(isMAL ? "idMal_in" : "id_in"), variables: ["ids": ids])
+    let data = try dataObject(json)
+    let answers: [AniListRecommended] = (data.dict("Page")?.array("media") ?? []).compactMap { media in
+      guard let id = media.int("id") else { return nil }
+      let nodes = media.dict("recommendations")?.array("nodes") ?? []
+      let recommended: [AniListSuggestion] = nodes.compactMap { node in
+        guard (node.int("rating") ?? 0) > 0, let anime = node.dict("mediaRecommendation") else { return nil }
+        guard anime.string("type") == "ANIME", let animeId = anime.int("id") else { return nil }
+        return AniListSuggestion(
+          id: animeId,
+          malId: anime.int("idMal"),
+          genres: ServiceJSON.strings(anime, "genres"),
+          averageScore: anime.int("averageScore") ?? 0,
+          popularity: anime.int("popularity") ?? 0,
+          isAdult: anime.bool("isAdult") ?? false
+        )
+      }
+      return AniListRecommended(id: id, malId: media.int("idMal"), recommended: recommended)
+    }
+    await DiskCache.shared.set(key, answers, ttl: Self.randomTTL(1500...2000))
+    return answers
   }
 
   // MARK: - Offline fallback (fallbackSearch)

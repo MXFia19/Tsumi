@@ -940,6 +940,56 @@ class AnilistClient {
     return cache.cacheEntry(caches.RECOMMENDATIONS, variables.id, variables, this.alRequest(query, variables), expiresIn(TTL.anilistRecommendations))
   }
 
+  /**
+   * What AniList users recommend to the ones who liked each of these titles, best rated first ("For You" row of Home,
+   * modules/foryou). By AniList or MyAnimeList id, 25 titles at most.
+   * @param {{ id?: number[], idMal?: number[] }} variables
+   * @returns {Promise<{ data?: { seeds: Array<{ id: number, idMal: number | null, recommended: any[] }> }, errors?: any[] }>}
+   */
+  async recommendedBy (variables) {
+    const key = `seeds-${JSON.stringify(variables)}`
+    const cachedEntry = cache.cachedEntry(caches.RECOMMENDATIONS, key, status.value.match(/offline/i))
+    if (cachedEntry) return cachedEntry
+    const query = /* js */`
+      query($id: [Int], $idMal: [Int]) {
+        Page(page: 1, perPage: 25) {
+          media(id_in: $id, idMal_in: $idMal, type: ANIME) {
+            id,
+            idMal,
+            recommendations(sort: RATING_DESC, perPage: 25) {
+              nodes {
+                rating,
+                mediaRecommendation {
+                  id,
+                  idMal,
+                  type,
+                  genres,
+                  averageScore,
+                  popularity,
+                  isAdult
+                }
+              }
+            }
+          }
+        }
+      }`
+    // Not kept as a Page of media: the cache would take these partial titles for whole ones.
+    const request = this.alRequest(query, { ...variables }).then(res => {
+      const medias = res?.data?.Page?.media
+      if (!medias) return { errors: res?.errors || [{ message: 'No answer' }] }
+      return {
+        data: {
+          seeds: medias.map(({ id, idMal, recommendations }) => ({
+            id,
+            idMal,
+            recommended: (recommendations?.nodes || []).filter(node => node?.rating > 0 && node.mediaRecommendation?.type === 'ANIME').map(node => node.mediaRecommendation)
+          }))
+        }
+      }
+    })
+    return cache.cacheEntry(caches.RECOMMENDATIONS, key, variables, request, expiresIn(TTL.anilistRecommendations))
+  }
+
   favourite (variables) {
     debug(`Toggling favourite for ${variables.id}`)
     const query = /* js */`

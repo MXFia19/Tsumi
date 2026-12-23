@@ -26,7 +26,8 @@
   import { HoldSpeed, holdSpeedOf, holdSpeedLabel } from '@/modules/holdspeed.js'
   import { resumePosition, parseSubtitleOffset, rememberOffset, subtitleUrlOf, inEndChapters, upNextRemaining, hlsLevelOptions, pickQualityLevel, rememberShowValue, subtitleChoiceOf, CHAPTER_KINDS } from '@/modules/playerstate.js'
   import { audioTrackOptions, pickAudioTrack } from '@/modules/audiotracks.js'
-  import { ArrowDownToLine, Gauge } from 'lucide-svelte'
+  import { sleepTimer, sleepLeft, SLEEP_MINUTES, SLEEP_WARNING_S } from '@/modules/sleeptimer.js'
+  import { ArrowDownToLine, Gauge, Moon } from 'lucide-svelte'
 
   import { w2gEmitter, state } from '@/routes/w2g/WatchTogetherPage.svelte'
   import PlayerW2G from '@/routes/w2g/components/PlayerW2G.svelte'
@@ -1248,9 +1249,9 @@
     const updateRequest = _modal[modal.UPDATE_PROMPT]
     const playerPage = _page === page.PLAYER || (!_playPage && updateRequest)
     const playPage = _playPage || updateRequest
-    const viewDetails =
-      Object.keys(_modal).length === 1 && _modal[modal.ANIME_DETAILS]
-    const overlayCount = Object.keys(_modal).length
+    // The page of an actor is open over the details: the same as the details alone.
+    const overlayCount = Object.keys(_modal).filter(type => type !== modal.PERSON).length
+    const viewDetails = overlayCount === 1 && _modal[modal.ANIME_DETAILS]
     if (!video?.ended) {
       if (
         (!playerPage || viewDetails || updateRequest) &&
@@ -1397,12 +1398,21 @@
    * (sora/resultpage.js): its next / previous buttons still play the module's other episodes. Like iOS.
    */
   function autoplayNext () {
-    return settings.value.playerAutoplay && !media?.media?.isSora
+    return settings.value.playerAutoplay && !media?.media?.isSora && !sleepTimer.stopsAfterEpisode
   }
 
   function tryPlayNext () {
     currentSkippable = null
     clearUpNext()
+    // Sleep timer on the end of the episode: nothing starts after it, in a lobby either. Skipping the credits goes to
+    // the end, which stops.
+    if (sleepTimer.stopsAfterEpisode) {
+      if (video?.ended) {
+        sleepTimer.set(null)
+        stopForSleep()
+      }
+      return false
+    }
     // Watch Together: the host plays the next queued item ("Up next"), else nothing as before.
     if (state.value) return !externalPlayback && !!state.value.episodeEnded()
     if (!autoplayNext() || !hasNext) return false
@@ -1496,7 +1506,7 @@
         // there: every member would start the next episode on their own).
         if (
           ((safeduration - endtime) | 0) === 0 &&
-          (state.value || (hasNext && autoplayNext())) &&
+          (state.value || (hasNext && autoplayNext())) && !sleepTimer.stopsAfterEpisode &&
           tryPlayNext()
         ) return
         currentTime = endtime
@@ -2328,7 +2338,7 @@
   }
 
   function canAdvance () {
-    return !externalPlayback && !miniplayer && !pip && !state.value && $settings.playerAutoplay && !media?.media?.isSora && hasNext
+    return !externalPlayback && !miniplayer && !pip && !state.value && autoplayNext() && hasNext
   }
 
   // Runs on timeupdate.
@@ -2364,6 +2374,47 @@
     clearUpNext()
     upNextDismissed = true
   }
+
+  // ---- Sleep timer (modules/sleeptimer.js): after a while or at the end of the episode, the playback stops.
+  const sleepState = sleepTimer.state
+  /** The timer stopped the playback: said on the player until it plays again. */
+  let slept = false
+  $: if (!paused) slept = false
+  $: sleepEpisodeLabel = media?.media?.format === 'MOVIE' ? 'End of the movie' : 'End of the episode'
+
+  sleepTimer.onSleep = () => {
+    if (!current) return
+    // The next episode is loading: it would start on its own once paused here.
+    if (!episodeLoaded && !externalPlayback) return false
+    stopForSleep()
+  }
+  onDestroy(() => { sleepTimer.onSleep = null })
+
+  function stopForSleep () {
+    if (externalPlayback || !video) return
+    const lobby = state.value
+    if (lobby?.isFollowing && Object.values(lobby.peers.value).some(entry => entry.peer)) {
+      // Only here: the others keep watching, with another host if it was this one. The choice of following the next
+      // lobby stays what it was.
+      const { w2gWatchOnMyOwn } = settings.value
+      lobby.setFollowing(false)
+      settings.update(value => ({ ...value, w2gWatchOnMyOwn }))
+    }
+    clearUpNext()
+    paused = true
+    // Nothing starts it again but the user: not the window coming back, nor a closed page.
+    visibilityPaused = true
+    if (pagePaused === 2) pagePaused = 1
+    slept = true
+    if (miniplayer) toast('Sleep timer', { description: 'Playback was paused.', duration: 60_000 })
+  }
+
+  function keepWatching () {
+    slept = false
+    if (video?.ended) playNext()
+    else paused = false
+  }
+
   const MAX_TOTAL_SKIP_TIME = 180
   const MAX_TRUSTED_SKIP_TIME = 20 * 60 // TheIntroDB chapters (trusted) are meant for skipping: movie credits run long.
   const skippableChaptersRx = CHAPTER_KINDS // modules/playerstate.js (also used by "Up next")
@@ -3238,6 +3289,21 @@
           <button class='btn btn-primary ml-10 font-weight-bold' type='button' use:click={() => answerResumeOffer(false)}>Resume</button>
         </div>
       {/if}
+      {#if !miniplayer && !externalPlayback && !resumeOffer && (slept || $sleepState?.left <= SLEEP_WARNING_S)}
+        <div class='sleep-card position-absolute bottom-0 left-0 ml-20 mb-5 z-30 d-flex align-items-center rounded p-10'>
+          <Moon size='1.8rem' class='mr-10 flex-shrink-0' />
+          {#if slept}
+            <span class='font-weight-bold mr-15 text-nowrap'>Stopped by the sleep timer</span>
+            {#if !ended || hasNext}
+              <button class='btn btn-primary font-weight-bold' type='button' use:click={keepWatching}>{ended ? 'Next episode' : 'Keep watching'}</button>
+            {/if}
+          {:else}
+            <span class='font-weight-bold mr-15 text-nowrap'>Stopping in {$sleepState.left} s</span>
+            <button class='btn btn-primary font-weight-bold' type='button' use:click={() => sleepTimer.extend(15)}>15 more minutes</button>
+            <button class='btn ml-10 font-weight-bold' type='button' use:click={() => sleepTimer.set(null)}>Turn off</button>
+          {/if}
+        </div>
+      {/if}
       {#if upNext && !miniplayer}
         <div class='up-next position-absolute bottom-0 right-0 mr-20 mb-5 z-30 d-flex align-items-center rounded p-10'>
           <div class='d-flex flex-column mr-15 overflow-hidden'>
@@ -3364,7 +3430,7 @@
         </div>
         <div class='ts font-scale-20' class:mr-auto={playbackRate === 1}>
           {toTS(targetTime, safeduration > 3600 ? 2 : 3)} / {toTS(
-            safeduration - targetTime,
+            Math.floor(safeduration) - Math.floor(targetTime),
             safeduration > 3600 ? 2 : 3
           )}
         </div>
@@ -3452,6 +3518,41 @@
                     class='pb-5'
                   >
                     {level.label}
+                  </label>
+                {/each}
+                <div class='mb-5 invisible'></div>
+              </div>
+            </div>
+          </div>
+        {/if}
+        {#if !externalPlayback}
+          <div class='dropdown dropup with-arrow' use:click={toggleDropdown}>
+            <span
+              class='icon text-white ctrl mr-5 d-flex align-items-center h-full'
+              class:sleeping={$sleepState}
+              title={$sleepState ? `Sleep Timer: ${sleepLeft($sleepState) || sleepEpisodeLabel}` : 'Sleep Timer'}
+            >
+              <Moon size='2.5rem' strokeWidth={2.5} fill={$sleepState ? 'currentColor' : 'none'} />
+              {#if sleepLeft($sleepState)}<span class='sleep-left ml-5 font-size-14 font-weight-bold text-nowrap'>{sleepLeft($sleepState)}</span>{/if}
+            </span>
+            <div
+              class='dropdown-menu dropdown-menu-right ctrl p-10 pb-0 mr-15 text-nowrap'
+            >
+              <div class='custom-radio overflow-y-auto overflow-x-hidden hm-400'>
+                {#each [[null, 'Off'], ...SLEEP_MINUTES.map(minutes => [minutes, `${minutes} minutes`]), ['episode', sleepEpisodeLabel]] as [choice, label] (choice)}
+                  <input
+                    name='sleep-radio-set'
+                    type='radio'
+                    id='sleep-{choice}-radio'
+                    value={choice}
+                    checked={($sleepState?.choice ?? null) === choice}
+                  />
+                  <label
+                    for='sleep-{choice}-radio'
+                    use:click={() => sleepTimer.set(/** @type {any} */ (choice))}
+                    class='pb-5'
+                  >
+                    {label}
                   </label>
                 {/each}
                 <div class='mb-5 invisible'></div>
@@ -4279,9 +4380,16 @@
   /* "Up next" card, "Resume from / Start over" and the external player card: stay visible when immersed */
   .up-next,
   .resume-offer,
+  .sleep-card,
   .external-card {
     background: hsla(var(--black-color-hsl), 0.8);
     backdrop-filter: blur(10px);
+  }
+  .icon.sleeping {
+    color: var(--accent-color) !important;
+  }
+  .sleep-left {
+    pointer-events: none;
   }
   .up-next {
     max-width: min(45rem, calc(100% - 4rem));

@@ -1,6 +1,6 @@
 // Custom home sections, pure logic. Run with: node common/modules/homesections.test.mjs
 import assert from 'node:assert/strict'
-import { uniqueSectionTitle, renameHomeSection, removeHomeSection, withLibraryRows, libraryRows, LIBRARY_ROWS } from './homesections.js'
+import { uniqueSectionTitle, renameHomeSection, removeHomeSection, withLibraryRows, libraryRows, LIBRARY_ROWS, withForYouRows, forYouRows, FOR_YOU_ROWS } from './homesections.js'
 
 let passed = 0
 let failed = 0
@@ -30,6 +30,14 @@ test('renaming keeps the section on Home, with its sort and format', () => {
   assert.deepEqual(renameHomeSection(home, 'Anime - Romance', 'Romance'), [['Continue Watching', 'UPDATED_TIME_DESC', []], ['Romance', 'TRENDING_DESC', ['TV']]])
   assert.deepEqual(renameHomeSection(home, 'Missing', 'Other'), home)
   assert.deepEqual(renameHomeSection(undefined, 'a', 'b'), [])
+})
+
+test('a saved layout gets the suggestion rows after what is being watched', () => {
+  const home = [['Anime - Trending now', 'N/A', []], ['Continue Watching', 'UPDATED_TIME_DESC', []], ...libraryRows(), ['Planning List', 'POPULARITY_DESC', []]]
+  assert.deepEqual(withForYouRows(home).map(([title]) => title), ['Anime - Trending now', 'Continue Watching', ...LIBRARY_ROWS, ...FOR_YOU_ROWS, 'Planning List'])
+  assert.deepEqual(withForYouRows([home[0]]).map(([title]) => title), [...FOR_YOU_ROWS, 'Anime - Trending now'])
+  assert.deepEqual(withForYouRows(forYouRows()), forYouRows())
+  assert.deepEqual(withForYouRows(undefined), forYouRows())
 })
 
 test('a saved layout gets the library rows after Continue Watching', () => {

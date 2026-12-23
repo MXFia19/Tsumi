@@ -295,7 +295,19 @@ enum ShellPlayback {
     // its stop at 100%): the sync end, then Watch Together v2.4 (the host plays the next queued item).
     controller.onPlaybackEnded = { _, _ in
       sync.ended()
-      WatchTogetherClient.shared.playbackEnded()
+      // The sleep timer stops at the end of this episode: the host's queue does not go on.
+      if !SleepTimer.shared.stopsAfterEpisode { WatchTogetherClient.shared.playbackEnded() }
+    }
+    // Sleep timer: only here, the other members of the lobby keep watching. The choice of following the next lobby
+    // stays what it was.
+    controller.onSleepTimer = {
+      let client = WatchTogetherClient.shared
+      if client.isInLobby && client.following && client.members.contains(where: { !$0.isSelf }) {
+        let watchesOnOwn = AppSettings.shared.values.w2gWatchOnMyOwn
+        client.setFollowing(false)
+        if AppSettings.shared.values.w2gWatchOnMyOwn != watchesOnOwn { AppSettings.shared.values.w2gWatchOnMyOwn = watchesOnOwn }
+      }
+      if !ShellLayers.playerVisible { ServiceMessages.shared.post(.info, "Sleep timer", "Playback was paused.") }
     }
     // checkCompletion → Helper.updateEntry.
     controller.onAutocomplete = { media, episode in

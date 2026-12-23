@@ -22,6 +22,7 @@
   import SmartImage from '@/components/visual/SmartImage.svelte'
   import AudioLabel from '@/components/AudioLabel.svelte'
   import Following from '@/modals/details/components/Following.svelte'
+  import PersonCard from '@/modals/person/PersonCard.svelte'
   import MovieAlertButton from '@/modals/details/components/MovieAlertButton.svelte'
   import MovieReleaseDates from '@/modals/details/components/MovieReleaseDates.svelte'
   import RemoteResume from '@/modals/details/components/RemoteResume.svelte'
@@ -55,6 +56,8 @@
     const result = queueEpisode(media, { number: max ? Math.min(max, next) : next }, anilistClient.title(media))
     toast('Watch Together', { description: queueResultText(result) })
   }
+  const loadPeople = () => tmdbClient.getPeople(staticMedia).catch(() => [])
+
   function close () {
     modal.close(modal.ANIME_DETAILS)
   }
@@ -90,6 +93,8 @@
       media?.mediaListEntry?.status
     ) && media?.mediaListEntry?.progress
   $: missingIds = staticId && []
+  /** Cast & Crew (an anime has its voice actors there, through its TMDB title). */
+  $: people = staticId && loadPeople()
   $: recommendations =
     staticId &&
     typeof staticId !== 'string' &&
@@ -730,6 +735,11 @@
               />
             </div>
             <div class='d-lg-block'>
+              {#await people then list}
+                <ToggleList {list} promise={null} let:item title='Cast & Crew'>
+                  <PersonCard person={item} />
+                </ToggleList>
+              {/await}
               {#if typeof staticMedia.id !== 'string'}
                 <ToggleList
                   list={staticMedia.relations?.edges

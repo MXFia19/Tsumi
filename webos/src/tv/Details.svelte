@@ -6,7 +6,8 @@
   // The episodes: numbers, titles and pictures from the episode metadata (AniList mappings, else Kitsu); for TMDB shows,
   // the seasons of TMDB. Long series come in ranges of 50. Spoiler protection (Settings > Interface) hides the synopsis,
   // and the pictures and titles of the episodes after the progress, as the details of the PC app do. In a Watch Together
-  // lobby, Add to Up next queues the episode Watch would play (as the details of the PC app).
+  // lobby, Add to Up next queues the episode Watch would play (as the details of the PC app). Below the episodes, the cast
+  // and crew: OK on a name opens the page of the person (Person.svelte).
   import { Play, Plus, ListVideo, Check, ListPlus } from 'lucide-svelte'
   import { toast } from 'svelte-sonner'
   import { click } from '@/modules/click.js'
@@ -22,6 +23,7 @@
   import { hidesEpisode, hidesMedia, SPOILER_TEXT } from '@/modules/spoilers.js'
   import { state as w2gState, queueEpisode, queueResultText } from '@/routes/w2g/components/session.js'
   import { isTrackable, toggleWatchLater, episodeToPlay } from '@/modules/library/library.js'
+  import PersonCard from './PersonCard.svelte'
   import { row, rows } from './focus.js'
   import { title, plain, facts, backdrop, poster, watchLabel, nextEpisode } from './media.js'
 
@@ -43,6 +45,8 @@
   let loading = true
   let range = 0
   let generation = 0
+  /** @type {import('@/modules/people/logic.js').Person[]} */
+  let people = []
 
   async function animeEpisodes (media) {
     if (media.status === 'NOT_YET_RELEASED') return []
@@ -78,9 +82,12 @@
     const token = ++generation
     loading = true
     episodes = []
+    people = []
     const list = await (typeof media.id === 'string' || media.isTmdb ? tmdbEpisodes(media) : animeEpisodes(media)).catch(() => [])
     if (token !== generation) return
     episodes = list
+    // Asked after the episodes: what the page is opened for comes first.
+    tmdbClient.getPeople(media).catch(() => []).then(list => { if (token === generation) people = list })
     range = Math.min(Math.floor((nextEpisode(media) - 1) / RANGE), Math.max(Math.ceil(list.length / RANGE) - 1, 0))
     loading = false
   }
@@ -181,6 +188,13 @@
           {/each}
         </div>
       {/key}
+    {/if}
+
+    {#if people?.length}
+      <h2>Cast & Crew</h2>
+      <div class='episodes' data-row use:row>
+        {#each people as person (person.id)}<PersonCard {person} />{/each}
+      </div>
     {/if}
   </div>
 </div>

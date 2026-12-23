@@ -15,7 +15,7 @@ Swift code: `ios-native/Tsumi/Player/` —
 `PlayerSubtitleRender.swift` (ASS overlay scaled to the video rect, screenshot burn-in),
 `PlayerChapters.swift` (chapters, AniSkip, Jikan filler flags), `PlayerSystem.swift` (video layer, AirPlay,
 Picture in Picture, Now Playing, orientation, audio session), `PlayerModels.swift` (input/output types, helpers,
-`PlayerPreferences`), `PlayerMiniPlayer.swift` (in-app miniplayer), `PlayerPresentation.swift` (player state
+`PlayerPreferences`), `PlayerSleep.swift` (sleep timer), `PlayerMiniPlayer.swift` (in-app miniplayer), `PlayerPresentation.swift` (player state
 shared with the shell: full screen, miniplayer, PiP restore). Shell side: `UI/Shell/ShellPlayback.swift`
 (wiring, next / previous episode), `UI/Shell/ShellPresenters.swift` (full screen cover, miniplayer overlay).
 
@@ -26,11 +26,11 @@ given); **app** = the player exposes the hook, the app/other module wires it.
 
 | Status | Count |
 |---|---|
-| done | 119 |
+| done | 121 |
 | partial | 14 |
 | n.a. | 22 |
 | app (hook exposed, wired by the app) | 8 |
-| **total** | **163** |
+| **total** | **165** |
 
 Audit items handled in this pass (ids of `AUDIT.md`): M1 (8.6), M2 (7.17), M3 (4.3), L1 (4.8, 4.9), L2 (3.5),
 L3 (2.12), L4 (3.11), L5 (2.7), L6 (6.10), L8 (8.1, 8.7), L9 (2.37), L10 (5.12), L11 (2.24), L12 (2.27),
@@ -99,6 +99,8 @@ L13 (2.28), L14 (2.29), L15 (7.21), L17 (4.16), L18 (4.17), the PiP restore devi
 | 2.36 | Status bar / home indicator hidden in fullscreen | PP 258-265 | `.statusBarHidden`, `.persistentSystemOverlays(.hidden)`, idle timer disabled while playing | done |
 | 2.37 | Playback speed kept between episodes | PP 1112-1141 | `PlayerPreferences.playbackRate` (read by `PlayerController.init`, written by `setRate`) | done (L9; also kept across launches, reset by `PlayerPreferences.resetAll()`) |
 | 2.38 | Hold to speed up (Space keybind / mouse hold on the video, `playerHoldSpeedUp` / `playerHoldSpeed`, "2× ▶▶" indicator, off while following a Watch Together lobby; `modules/holdspeed.js`) | PP Space keybind, `holdSpeed` | `PlayerHoldSpeed.swift`: long press on the video (haptic) and Space held on a hardware keyboard, `PlayerHoldSpeedIndicator`; settings in Player > Playback Settings | done (rates above 2× fall back to 2× when the item cannot fast forward) |
+| 2.39 | Sleep timer (`modules/sleeptimer.js`): 15 to 90 minutes or the end of the episode, time left next to the moon; goes on from one episode to the next, paused playback only starts again with the user; in a Watch Together lobby the others keep watching | PP sleep timer | `Services/SleepTimer.swift`, `PlayerSleepMenu` (`PlayerSleep.swift`), `PlayerController.handleSleepTimer` / `stopForSleep`, `onSleepTimer` in `ShellPlayback` | done |
+| 2.40 | Card of the last minute ("15 more minutes", "Turn off"), then "Stopped by the sleep timer" ("Keep watching" / "Next episode"); a toast in the miniplayer | PP `.sleep-card` | `PlayerSleepCard`, `PlayerController.keepWatching` | done |
 
 ## 3. Title, episode info and now playing (PP + MH)
 

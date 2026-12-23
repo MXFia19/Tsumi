@@ -236,6 +236,7 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 | 8.11 | Header labels Section / Sort / Format | HS 182-189 | Row layout (title, sort, format) | done |
 | 8.12 | Default layout of settings.js (17 base sections + custom / western ones not in it) | SET 22-52 | `ShellSettingsDefaults.svelteLayout`; applied once when the stored layout is still Core's default (`applySvelteLayoutOnce`) and by "Reset to Defaults" | done |
 | 8.13 | Rows of My Lists added once, after "Continue Watching", to a layout saved before they existed | SET, `homesections.js` `withLibraryRows` | `HomeSectionSetting.withLibraryRows` at launch and when settings are imported (`homeLibraryRows`) | done |
+| 8.14 | Rows of suggestions added once, after the ones of what is being watched, to a layout saved before they existed | SET, `homesections.js` `withForYouRows` | `HomeSectionSetting.withForYouRows` at launch and when settings are imported (`homeForYouRows`) | done |
 
 ## 9. Settings > App (AT, CT, UM)
 
@@ -417,11 +418,11 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 
 | Status | Feature rows (§1-§12) | Wiring rows (§13) | Total |
 |---|---|---|---|
-| done | 150 | 61 | 211 |
+| done | 151 | 61 | 212 |
 | partial | 3 | 2 | 5 |
 | different | 1 | 0 | 1 |
 | n.a. | 30 | 1 | 31 |
-| **total** | **184** | **64** | **248** |
+| **total** | **185** | **64** | **249** |
 
 ## Issues found in other blocks (not modified here)
 

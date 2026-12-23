@@ -25,6 +25,8 @@ Svelte sources covered (abbreviation used in the tables, line numbers at the tim
 | NET | `common/modules/networking.js` |
 | APP | `common/App.svelte` (`handleAnime`) |
 | LIB | `common/modules/library/` (`logic.js`, `store.js`, `library.js`, `sections.js`; `syncplan.js` and `sync.js` are in `sync.md`) |
+| FY | `common/modules/foryou/` (`logic.js` + test, `sections.js`) |
+| PPL | `common/modules/people/` (`logic.js` + test, `seen.js`), `getPeople` / `getPerson` of `common/modules/tmdb.js` |
 | AMAP | `common/modules/animemap.js` (+ `animemap.test.mjs`) |
 
 Swift code: `ios-native/Tsumi/Services/`
@@ -51,6 +53,9 @@ Swift code: `ios-native/Tsumi/Services/`
 | `LibraryLogic.swift` | `LibraryLogic` (rules of My Lists, no I/O), `LibraryEntry`, `LibraryMedia`, `LibraryCover`, `LibraryTrailer`, `SeasonCount`, `NextEpisode`, `ShowInfo`, `LibraryFilter`, `LibraryStats` |
 | `LibraryStore.swift` | `LibraryStore` (My Lists: entries, custom lists, TMDB data, backup), `LibraryFiles`, `LibraryWriter`, `LibraryOverlay`, `LibraryTitle`, `LibraryAnswer` |
 | `LibrarySections.swift` | `LibraryType`, `LibraryTab`, `LibraryViewFilter`, `LibraryViewState`, `LibraryHomeRow` |
+| `ForYouLogic.swift`, `ForYouService.swift` | `ForYouLogic` (rules, no I/O), `ForYouOpinion`, `ForYouSeed`, `ForYouCandidate`, `ForYouSuggestion`; `ForYouService`, `ForYouRow`, `ForYouCard`, `TMDBSuggestion` |
+| `PeopleLogic.swift`, `PeopleService.swift` | `PeopleLogic` (rules, no I/O), `TitlePerson`, `PersonDetails`, `PersonCredit`, `CreditGroup`, `CreditSort`; `PeopleService`, `TMDBService.people(of:)`, `person(id:)` |
+| `SleepTimer.swift` | `SleepTimer`, `SleepChoice` (see `player.md` 2.39) |
 | `LibrarySyncPlan.swift`, `LibrarySync.swift` | `LibrarySyncPlan`, `LibrarySync`, `LibraryTracker` and their types (see `sync.md`) |
 
 Status: **done** = same behavior; **partial** = works, gap described; **different** = intentional, documented difference; **n.a.** = not applicable on iOS (reason given).
@@ -278,6 +283,7 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 8.20 | `isPreviousRSS` (layout) | HOME 221-228 | `HomeSection.isRSS` | done (layout decision is UI) |
 | 8.21 | Available sections for the settings picker | SEC 196-431 | `HomeSectionsService.availableTitles`, `section(titled:)` | done |
 | 8.22 | Rows of My Lists: Continue Watching, Watch Later and Upcoming Episodes "- Movies & Series" (`librarySections`), each hidden while empty; a layout saved before gets them once (`withLibraryRows`) | LIB `sections.js`, `homesections.js` | `HomeSection.library` (`LibraryHomeRow`), `HomeSectionSetting.withLibraryRows`, setting `homeLibraryRows` | done |
+| 8.23 | Rows "For You - Movies & Series" and "For You - Anime", each hidden while there is nothing to suggest; a layout saved before gets them once (`withForYouRows`) | FY `sections.js`, `homesections.js` | `HomeSection.forYou` (`ForYouRow`), `HomeSectionSetting.withForYouRows`, setting `homeForYouRows` | done |
 
 ## 9. Schedule page data (SP)
 
@@ -379,15 +385,27 @@ the PC side (`logic.test.mjs`, `syncplan.test.mjs`): change both together. Scree
 | 14.10 | Export / import of a backup (`exportLibrary`, `importLibrary`) | LIB `library.js` | same names, same file (`tsumi-my-lists-<date>.json`) | done (iOS: a list name written with another case goes to the list already here) |
 | 14.11 | Filters of the page kept while the app runs (`libraryView`), label of the cards (`cardLabel`) | LIB `sections.js` | `LibraryViewState.shared.filter`, `LibraryLogic.cardLabel` | done |
 
+## 15. Suggestions and people (FY, PPL)
+
+The rules are tested on the PC side (`foryou/logic.test.mjs`, `people/logic.test.mjs`): change both together. Screens:
+`ui-browse.md` 1.23 and §12.
+
+| # | Svelte feature | Source | Swift | Status |
+|---|---|---|---|---|
+| 15.1 | Rules of the suggestions: what the user thinks of a title, titles to start from, genres, ranking | FY `logic.js` | `ForYouLogic` (same numbers, same draw of the day) | done |
+| 15.2 | Movies and series from My Lists (TMDB recommendations and similar titles), anime from the AniList / MyAnimeList list (`recommendedBy`) | FY `sections.js`, AL | `ForYouService.load`, `TMDBService.suggestions(id:type:)`, `AniListService.recommendedBy(ids:isMAL:)` | done |
+| 15.3 | Cast and crew of a title, page of a person, filmography by role, sorts, life facts | PPL `logic.js` | `PeopleLogic`, `TMDBService.people(of:)`, `person(id:)` | done |
+| 15.4 | Already seen: My Lists, or the anime list for the titles AniList has | PPL `seen.js` | `PeopleService.isSeen`, `medias(_:index:)` | done |
+
 ## Counts
 
 | Status | Rows |
 |---|---|
-| done | 217 |
+| done | 222 |
 | partial | 14 |
 | different | 2 |
 | n.a. | 11 |
-| **total** | **244** |
+| **total** | **249** |
 
 ## Wiring needed in the app (not in this folder)
 

@@ -244,6 +244,7 @@
 <script>
   import HomeSection from '@/routes/home/components/HomeSection.svelte'
   import LibrarySection from '@/routes/library/LibrarySection.svelte'
+  import ForYouSection from '@/routes/home/components/ForYouSection.svelte'
   import Banner from '@/components/banner/Banner.svelte'
   import YearReviewBanner from '@/routes/yearreview/YearReviewBanner.svelte'
   import { bannerImages, hideBanner } from '@/modules/bannerStore.js'
@@ -283,6 +284,8 @@
     {#each $shownSections as section, i (section.preview)}
       {#if section.library}
         <LibrarySection opts={section} lastEpisode={isPreviousRSS(i)} />
+      {:else if section.forYou && !section.hide}
+        <ForYouSection opts={section} lastEpisode={isPreviousRSS(i)} />
       {:else if !section.hide}
         <HomeSection opts={section} lastEpisode={isPreviousRSS(i)} />
       {/if}

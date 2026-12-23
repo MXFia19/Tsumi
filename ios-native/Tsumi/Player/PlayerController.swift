@@ -29,6 +29,8 @@ final class PlayerController {
   @ObservationIgnored var onAutocomplete: ((Media, EpisodeRef) -> Void)?
   /// Called when the episode plays to its end.
   @ObservationIgnored var onPlaybackEnded: ((Media, EpisodeRef) -> Void)?
+  /// The sleep timer is about to pause the playback.
+  @ObservationIgnored var onSleepTimer: (() -> Void)?
   /// Called every time an episode starts loading (initial one included); Watch Together can share it.
   @ObservationIgnored var onEpisodeStarted: ((PlaybackSession) -> Void)?
   /// The player was closed (X button, the miniplayer's close button, or a new player replacing it). Closing the
@@ -71,6 +73,8 @@ final class PlayerController {
   private(set) var isPlaying = false
   private(set) var isBuffering = true
   private(set) var hasEnded = false
+  /// The sleep timer stopped the playback: said on the player until it plays again (PlayerSleep.swift).
+  private(set) var slept = false
   private(set) var currentTime: Double = 0
   private(set) var duration: Double = 0
   private(set) var bufferedTime: Double = 0
@@ -419,6 +423,7 @@ final class PlayerController {
     installAppObservers()
     installRemoteCommands()
     configurePictureInPicture()
+    SleepTimer.shared.attach(self) { [weak self] in self?.handleSleepTimer() ?? true }
     begin(session)
   }
 
@@ -457,6 +462,7 @@ final class PlayerController {
   }
 
   private func tearDown() {
+    SleepTimer.shared.detach(self)
     cancelHoldSpeed()
     player.pause()
     if let timeObserver {
@@ -536,6 +542,7 @@ final class PlayerController {
     duration = 0
     bufferedTime = 0
     hasEnded = false
+    slept = false
     triedServers = []
     isFreshEpisodeLoad = true
     resumePlaybackAfterLoad = false
@@ -946,6 +953,12 @@ final class PlayerController {
     upNext = nil
     updateNowPlayingPlayback()
     onPlaybackEnded?(session.media, session.episode)
+    if SleepTimer.shared.stopsAfterEpisode {
+      // Nothing starts after it, in a lobby either (ShellPlayback.swift: the host's queue waits).
+      SleepTimer.shared.set(nil)
+      stopForSleep()
+      return
+    }
     let watchingTogether = isWatchTogetherActive?() ?? false
     if autoplaysNextEpisode && !watchingTogether && hasNext {
       Task { [weak self] in
@@ -993,6 +1006,7 @@ final class PlayerController {
       isPlaying = playing
       if playing {
         hasEnded = false
+        slept = false
         fillerPrompt = nil
       }
       UIApplication.shared.isIdleTimerDisabled = playing
@@ -1091,6 +1105,8 @@ final class PlayerController {
       detachedForBackground = false
       layerView.playerLayer.player = player
     }
+    // The time can have run out while the app was suspended: it does not play again then.
+    SleepTimer.shared.tick()
     if pausedByBackground {
       pausedByBackground = false
       player.play()
@@ -1713,8 +1729,45 @@ final class PlayerController {
 
   /// The next episode starts by itself (end of the episode, Up next card, skip of the last chapter): the Autoplay
   /// setting, never for a Sora module result played as it is (its episodes are separate videos, a VOD list...).
+  /// Not when the sleep timer stops at the end of this episode either.
   private var autoplaysNextEpisode: Bool {
-    AppSettings.shared.values.playerAutoplay && !session.media.isSoraResult
+    AppSettings.shared.values.playerAutoplay && !session.media.isSoraResult && !SleepTimer.shared.stopsAfterEpisode
+  }
+
+  // MARK: - Sleep timer
+
+  /// The time is up. False while an episode loads: it would start on its own once paused here, so the timer asks
+  /// again a second later.
+  private func handleSleepTimer() -> Bool {
+    guard didStart, !isClosed else { return true }
+    if loadingEpisode != nil || phase == .loading { return false }
+    if phase == .ready && fillerPrompt == nil && autoPlayDecidedGeneration != episodeGeneration { return false }
+    stopForSleep()
+    return true
+  }
+
+  private func stopForSleep() {
+    onSleepTimer?()
+    cancelHoldSpeed()
+    dismissUpNext()
+    player.pause()
+    // Nothing starts it again but the user: not the app coming back, nor the end of a call.
+    pausedByBackground = false
+    playingBeforeResign = false
+    interruptedWhilePlaying = false
+    slept = true
+  }
+
+  /// Button of the sleep timer's card.
+  func keepWatching() {
+    slept = false
+    guard hasEnded else {
+      play()
+      return
+    }
+    Task { [weak self] in
+      await self?.playNext()
+    }
   }
 
   /// "Up next" card: in the last credits / preview chapters of the episode (embedded, AniSkip or TheIntroDB),

@@ -30,6 +30,8 @@ Svelte sources covered (abbreviation used in the tables):
 | ST | `common/components/Status.svelte` |
 | LB | `common/components/library/LibraryButtons.svelte` |
 | LS | `common/routes/library/LibrarySection.svelte` |
+| FYS | `common/routes/home/components/ForYouSection.svelte` |
+| PM | `common/modals/person/PersonModal.svelte`, `PersonCard.svelte` (data part in `services.md` §15) |
 | LP | `common/routes/library/LibraryPage.svelte` (data part in `services.md` §14) |
 
 Swift code: `ios-native/Tsumi/UI/Browse/`
@@ -44,6 +46,8 @@ Swift code: `ios-native/Tsumi/UI/Browse/`
 | `BrowseListEditor.swift` | `BrowseListEditorButton`, `BrowseListEditorSheet` (the editor of the media: anime or My Lists), `BrowseListEditor` (Scoring) |
 | `LibraryListEditor.swift` | `LibraryListEditor` (Scoring of the movies and series of My Lists) |
 | `LibraryButtons.swift` | `LibraryWatchLater`, `LibraryWatchLaterButton`, `LibraryWatchLaterMenuButton`, `LibraryEpisodeMark`, `LibraryEpisodeMarkButton`, `LibraryEpisodeMarkAction` |
+| `ForYouHomeRow.swift` | `ForYouRowModel`, `ForYouHomeRowView` |
+| `PersonView.swift` | `PersonPage` (data and filters), `PersonFilmography`, **`PersonView`**, `PersonCreditCard`, `PersonHeader`, `PersonFilters`, `BrowsePersonPhoto`, `BrowseBackButton` |
 | `LibraryHomeRow.swift` | `LibraryCard`, `LibraryHomeRowView` |
 | `LibraryView.swift` | **`LibraryView`** (My Lists), `LibraryContent`, `LibraryChipRow`, `LibraryChip`, `LibraryToolRow`, `LibraryListsRow`, `LibraryGrid`, `LibraryEmptyText`, `LibraryAnimeLists`, `LibraryAnimeRows` |
 | `BrowseTrailer.swift` | `BrowseTrailerSheet`, `BrowseYouTubePlayer` (WKWebView) |
@@ -55,7 +59,7 @@ Swift code: `ios-native/Tsumi/UI/Browse/`
 | `MediaDetailView.swift` | **`MediaDetailView(media:)`**, `BrowseDetailModel`, `BrowseDetailScreen`, `BrowseDetailTop` |
 | `MediaDetailHeader.swift` | `BrowseDetailHeader`, `BrowseDetailStats`, `BrowseDetailActions`, `BrowseShareLinkButton`, `BrowseFollowingRow`, `BrowseUserAvatar`, `BrowseUserCard`, `BrowseDetailInfoStrip`, `BrowseNextAiringLine`, `BrowseDetailChips`, `BrowseDetailSynopsis`, `BrowseMarkdownBlocksView` |
 | `MediaDetailEpisodes.swift` | `BrowseDetailEpisodes`, `BrowseEpisodeRow` |
-| `MediaDetailSections.swift` | `BrowseDetailBottom`, `BrowseExpandableList`, `BrowseToggleList`, `BrowseCharacterRow`, `BrowseStaffRow`, `BrowsePersonCard`, `BrowseExternalLinks` |
+| `MediaDetailSections.swift` | `BrowseDetailBottom`, `BrowseExpandableList`, `BrowseToggleList`, `BrowsePersonCard`, `BrowseExternalLinks` |
 
 Status: **done** = same behavior; **partial** = works, gap described; **n.a.** = not applicable on iOS (reason given);
 **extra** = not in the Svelte files, asked for the native app.
@@ -88,6 +92,7 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 1.20 | Section end gradient | HS 126-137 | — | n.a. (cosmetic overlay) |
 | 1.21 | Pull to refresh | — | `.refreshable` (rows reload their first page, banner reloaded) | extra |
 | 1.22 | Rows of My Lists (Continue Watching, Watch Later, Upcoming Episodes "- Movies & Series"), hidden while empty, the title opens My Lists on the whole list | LS | `LibraryHomeRowView` (follows `LibraryStore`) → `ShellNavigation.openLibrary(_:)` | done |
+| 1.23 | Suggestions "For You - Movies & Series" and "For You - Anime" with "Similar to <title>", hidden while there is nothing to suggest | FYS | `ForYouHomeRowView` (follows the lists; the cards stay while the new ones are found) | done |
 
 ## 2. Banner (BN, FB)
 
@@ -265,7 +270,7 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 8.24 | TMDB enrichment (genres, tags, description, status, trailer, banner, studios, staff, characters, rating, external ids) | DM 92-160 | `MediaDetailsService.details`; content rating in the strip, studios / networks / providers, links | done |
 | 8.25 | 'play-anime' events (episode cards, IPC) → handlePlay | DM 214-234 | `BrowseActions.play` called directly | done |
 | 8.26 | Column height sync (desktop two columns) | DM 330-345, 822-866 | regular width ≥ 700 pt: details and episode list side by side, each in its own scroll view (`BrowseDetailScreen.wideLayout`) | done |
-| 8.27 | Characters and staff rows | — | `BrowseCharacterRow`, `BrowseStaffRow` | extra |
+| 8.27 | Cast & Crew (directors or creators, cast, writers), a card opens the page of the person | DM, PM | `BrowseDetailModel.people`, `BrowsePersonCard` → `AppRouter.openPerson` | done |
 | 8.28 | Next airing countdown | — | `BrowseNextAiringLine` | extra |
 | 8.29 | Popularity and episode duration | — | details strip | extra |
 | 8.30 | External links (AniList, MyAnimeList, TMDB, IMDb), studios, streaming providers | — | `BrowseExternalLinks` | extra |
@@ -347,15 +352,26 @@ Settings that Core `SettingsValues` does not model: `cards` (small / full) is st
 | 11.11 | Filters and scroll position kept when the page is opened again | LP `keepScroll` | `LibraryViewState`; the scroll position stays while the screen is on its navigation stack | done |
 | 11.12 | Pull to refresh (trackers, then the titles whose TMDB data is old) | — | `.refreshable` | extra |
 
+## 12. Page of a person (PM)
+
+| # | Svelte feature | Source | Swift | Status |
+|---|---|---|---|---|
+| 12.1 | Photo, name, department, dates and place of birth, biography with "Read more" | PM | `PersonHeader` | done |
+| 12.2 | Filmography by role (Acting, Directing...), the main one first; All / Movies / Series; sort | PM | `PersonFilters`, `PersonFilmography` | done |
+| 12.3 | "N of M seen" and "Hide seen", badge of the list on the cards | PM | `PersonFilters`, `BrowseMediaCard` | done |
+| 12.4 | Cards with the roles, 40 at a time, an anime opens its AniList title | PM | `PersonCreditCard`, `PersonPage.loadMedias` | done |
+| 12.5 | Back from a title: same filters, same place | PM, `navigation.js` | `AppRouter.personTrail` and `backToPerson()` ("‹ name" button of the details), `PersonView.restore` | done |
+| 12.6 | TMDB does not answer: retry | PM | `PersonView.failure` | done |
+
 ## Counts
 
 | Status | Rows |
 |---|---|
-| done | 196 |
+| done | 204 |
 | partial | 5 |
 | n.a. | 18 |
-| extra | 11 |
-| **total** | **230** |
+| extra | 10 |
+| **total** | **237** |
 
 ## Wiring notes for the shell
 

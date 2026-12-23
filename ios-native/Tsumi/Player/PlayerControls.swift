@@ -132,7 +132,9 @@ struct PlayerControlsOverlay: View {
     let total = controller.safeDuration
     let full = PlayerTime.full(for: total)
     let time = controller.displayTime
-    return "\(PlayerTime.format(time, full: full)) / \(PlayerTime.format(total - time, full: full))"
+    // Whole seconds: the two times change together, whatever the fraction of the duration.
+    let left = total.rounded(.down) - time.rounded(.down)
+    return "\(PlayerTime.format(time, full: full)) / \(PlayerTime.format(left, full: full))"
   }
 
   private var bottomBar: some View {
@@ -220,6 +222,7 @@ struct PlayerMenuButtons: View, Equatable {
         .buttonStyle(.plain)
         .accessibilityLabel("Episodes")
       }
+      PlayerSleepMenu(isMovie: controller.session.media.isMovie, onInteraction: onInteraction)
       moreMenu
     }
   }

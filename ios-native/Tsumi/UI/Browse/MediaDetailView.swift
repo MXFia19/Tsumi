@@ -26,6 +26,8 @@ final class BrowseDetailModel {
   private(set) var followingProfiles: [Int: FollowingUserProfile] = [:]
   /// TMDB movies: theatrical and digital release days (release alert bell), nil until loaded.
   private(set) var movieReleaseDays: MovieReleaseDays? = nil
+  /// Cast & Crew (an anime has its voice actors there, through its TMDB title).
+  private(set) var people: [TitlePerson] = []
   /// episodeOrder (reverse button).
   var reversed = false
   /// TMDB season filter of the episode list (nil = every season).
@@ -85,6 +87,12 @@ final class BrowseDetailModel {
       if Task.isCancelled { return }
       trailerId = id
     }
+  }
+
+  func loadPeople() async {
+    let found = await TMDBService.shared.people(of: media)
+    if Task.isCancelled { return }
+    people = found
   }
 
   /// Recommendation ratings (DetailsModal sorts the recommendations by rating, SmallCard shows "N likes").
@@ -231,21 +239,65 @@ final class BrowseDetailModel {
   }
 }
 
-/// Details of a media (presented by the shell in a sheet when AppRouter.presentedMedia is set).
+/// Details of a media (presented by the shell in a sheet when AppRouter.presentedMedia is set), with the page of one of
+/// its people over them.
 @MainActor
 struct MediaDetailView: View {
   let media: Media
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    BrowseDetailScreen(media: media)
-      .id(media.id)
+    let router = AppRouter.shared
+    let person = router.presentedPerson
+    ZStack {
+      BrowseDetailScreen(media: media)
+        .id(media.id)
+        .accessibilityHidden(person != nil)
+        .overlay(alignment: .topLeading) {
+          if let step = router.personTrail.last {
+            // A title opened on the page of a person: back to that page.
+            BrowseBackButton(title: step.person.person.name) { router.backToPerson() }
+              .padding(.top, 14)
+              .padding(.leading, 16)
+              .padding(.trailing, 70)
+          }
+        }
+      if let person {
+        PersonView(page: person)
+          .id(person.id)
+          .transition(.move(edge: .trailing))
+          .zIndex(1)
+      }
+    }
+    .animation(.easeOut(duration: 0.22), value: person?.id)
+    .overlay(alignment: .topTrailing) {
+      closeButton
+    }
+  }
+
+  private var closeButton: some View {
+    Button {
+      AppRouter.shared.closeDetails()
+      dismiss()
+    } label: {
+      Image(systemName: "xmark")
+        .font(.system(size: 15, weight: .bold))
+        .foregroundStyle(.white)
+        .frame(width: 36, height: 36)
+        .background(Color.black.opacity(0.6), in: Circle())
+    }
+    .buttonStyle(.plain)
+    // Esc closes the details with a hardware keyboard (checkClose of DetailsModal.svelte).
+    .keyboardShortcut(.cancelAction)
+    .accessibilityLabel("Close")
+    .padding(.top, 14)
+    .padding(.trailing, 16)
   }
 }
 
 @MainActor
 struct BrowseDetailScreen: View {
   @State private var model: BrowseDetailModel
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   init(media: Media) {
@@ -261,11 +313,11 @@ struct BrowseDetailScreen: View {
       }
     }
     .background(BrowsePalette.background)
-    .overlay(alignment: .topTrailing) {
-      closeButton
-    }
     .task {
       await model.loadDetails()
+    }
+    .task {
+      await model.loadPeople()
     }
     .task {
       await model.loadEpisodes()
@@ -317,25 +369,6 @@ struct BrowseDetailScreen: View {
       .scrollIndicators(.hidden)
       .frame(width: width * 0.42)
     }
-  }
-
-  private var closeButton: some View {
-    Button {
-      AppRouter.shared.closeDetails()
-      dismiss()
-    } label: {
-      Image(systemName: "xmark")
-        .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(.white)
-        .frame(width: 36, height: 36)
-        .background(Color.black.opacity(0.6), in: Circle())
-    }
-    .buttonStyle(.plain)
-    // Esc closes the details with a hardware keyboard (checkClose of DetailsModal.svelte).
-    .keyboardShortcut(.cancelAction)
-    .accessibilityLabel("Close")
-    .padding(.top, 14)
-    .padding(.trailing, 16)
   }
 }
 

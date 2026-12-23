@@ -41,6 +41,7 @@
   import Router from '@/routes/Router.svelte'
   import DetailsModal from '@/modals/details/DetailsModal.svelte'
   import ExtensionModal from '@/modals/extension/ExtensionModal.svelte'
+  import PersonModal from '@/modals/person/PersonModal.svelte'
   import SoraResultModal from '@/modals/SoraResultModal.svelte'
   import DefaultLoadingModal from '@/modals/extension/DefaultLoadingModal.svelte'
   import ServerSelectorModal from '@/modals/extension/ServerSelectorModal.svelte'
@@ -135,6 +136,7 @@
       }}
     />
     <DetailsModal />
+    <PersonModal />
     <ExtensionModal />
     <SoraResultModal />
     <DefaultLoadingModal />

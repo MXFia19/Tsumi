@@ -604,8 +604,9 @@ export const defaults = {
   simklLibrary: true,
   mdblistLibrary: true,
   libraryNotify: true,
-  // The home layout has (or had) the rows of the library (modules/settings.js).
+  // The home layout has (or had) the rows of the library and the suggestions (modules/settings.js).
   homeLibraryRows: true,
+  homeForYouRows: true,
   cards: 'small',
   cardPreview: true,
   cardAudio: false,

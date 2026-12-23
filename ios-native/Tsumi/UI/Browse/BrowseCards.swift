@@ -347,7 +347,9 @@ struct BrowseSmallCard: View {
         Text(label)
           .font(.caption.weight(.semibold))
           .foregroundStyle(BrowsePalette.success)
-          .lineLimit(1)
+          .lineLimit(libraryLabel == nil ? 1 : 2)
+          .multilineTextAlignment(.leading)
+          .fixedSize(horizontal: false, vertical: true)
       }
       titleRow
       Spacer(minLength: 0)
