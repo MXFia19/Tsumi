@@ -178,7 +178,7 @@ enum PlaybackResolver {
   private static func logPick(_ ext: LoadedExtension, _ episodes: [ExtensionEpisode], _ match: ExtensionEpisode?, for episode: EpisodeRef) {
     let wanted = episode.season.map { "S\($0)E\(episode.localEpisode ?? episode.number)" } ?? "episode \(episode.number)"
     guard let match else {
-      let numbers = episodes.prefix(12).map { episode in (episode.season.map { "S\(Int($0))E" } ?? "") + String(format: "%g", episode.number) }
+      let numbers = episodes.prefix(12).map { episode in (episode.season.map { String(format: "S%gE", $0) } ?? "") + String(format: "%g", episode.number) }
       AppLog.warning(.extensions, "\(ext.key): \(wanted) is not in the list (\(numbers.joined(separator: ", "))\(episodes.count > 12 ? "..." : ""))")
       return
     }
