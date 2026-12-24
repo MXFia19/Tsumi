@@ -87,6 +87,7 @@ final class W2GVoiceDelegateProxy: NSObject, RTCPeerConnectionDelegate {
   func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
     let connected = newState == .connected || newState == .completed
     let failed = newState == .failed || newState == .closed
+    if newState == .failed { AppLog.warning(.watchTogether, "Voice: no direct connection could be made with a member (ICE failed)") }
     forward { link in link.iceConnectionChanged(connected: connected, failed: failed) }
   }
 

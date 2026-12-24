@@ -134,7 +134,7 @@ final class DiscordSDKClient {
 
   // MARK: - Callbacks
 
-  /// SDK warnings and errors, to the device log.
+  /// SDK warnings and errors, to the log of the app.
   func addLogHandler() {
     Discord_Client_AddLogCallback(
       client,
@@ -298,7 +298,7 @@ final class DiscordSDKClient {
   func revokeToken(_ token: String) {
     let box = DiscordCallbacks.retain(DiscordResultBox { result in
       if !result.successful {
-        NSLog("[Discord] RevokeToken failed: %@", result.message)
+        AppLog.warning(.discord, "Sign-out failed: \(result.message)")
       }
     })
     let client = self.client
@@ -598,8 +598,7 @@ enum DiscordCallbacks {
 
   static func log(_ message: Discord_String, _ severity: Discord_LoggingSeverity, _ userData: UnsafeMutableRawPointer?) {
     let text = DiscordStrings.take(message)
-    let level = severity == Discord_LoggingSeverity_Error ? "error" : "warning"
-    NSLog("[Discord SDK %@] %@", level, text)
+    AppLog.store.add(severity == Discord_LoggingSeverity_Error ? .error : .warning, .discord, text)
   }
 
   static func clientStatus(_ status: Discord_Client_Status) -> DiscordClientStatus {

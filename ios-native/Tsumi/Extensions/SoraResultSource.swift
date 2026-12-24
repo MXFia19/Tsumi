@@ -230,9 +230,7 @@ enum SoraResultSource {
       let found = details(fromDetails: raw)
       return found.description == nil && found.airdate == nil ? nil : found
     } catch {
-      #if DEBUG
-      print("[Sora result] extractDetails failed: \(error.localizedDescription)")
-      #endif
+      AppLog.failure(.extensions, "extractDetails failed", error)
       return nil
     }
   }

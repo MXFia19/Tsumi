@@ -78,6 +78,7 @@ final class W2GRTCDelegateProxy: NSObject, RTCPeerConnectionDelegate, RTCDataCha
 
   func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
     let failed = newState == .failed || newState == .closed
+    if newState == .failed { AppLog.warning(.watchTogether, "No direct connection could be made with a member (ICE failed)") }
     forward { link in link.iceConnectionChanged(failed: failed) }
   }
 

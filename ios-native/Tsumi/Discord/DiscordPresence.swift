@@ -439,7 +439,7 @@ final class DiscordPresence {
     }
     sdk.updateRichPresence(desired) { [weak self] result in
       guard !result.successful else { return }
-      NSLog("[Discord] UpdateRichPresence failed: %@", result.message)
+      AppLog.warning(.discord, "Rich presence was not updated: \(result.message)")
       if result.isRetryable {
         self?.presenceSynced = false
       }

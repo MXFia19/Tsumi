@@ -412,6 +412,7 @@ final class MediaListService {
         success = try await MyAnimeListService.shared.deleteEntry(malId: malId)
       }
     } catch {
+      AppLog.failure(.library, "Removing \(current.id) from the list", error)
       success = false
     }
     if success {
@@ -557,6 +558,7 @@ final class MediaListService {
       AppNotificationsService.shared.markRead(mediaId: media.anilistId, episode: input.progress, episodes: media.episodes)
       return true
     } catch {
+      AppLog.failure(.library, "Saving the list entry of \(media.id)", error)
       lastError = error.localizedDescription
       return false
     }
@@ -610,6 +612,7 @@ final class MediaListService {
           }
         }
       } catch {
+        AppLog.failure(.library, "Saving the list entry of a synced profile", error)
         success = false
       }
       if !success {

@@ -153,6 +153,7 @@ final class StremioCatalogPageModel {
           self.phase = .idle
           return
         }
+        AppLog.failure(.extensions, "Catalog", error)
         self.phase = .failed(error.localizedDescription)
       }
     }
@@ -187,6 +188,7 @@ final class StremioCatalogPageModel {
         self.loadingMore = false
         self.moreTask = nil
         if Task.isCancelled || PlaybackResolver.isCancellation(error) { return }
+        AppLog.failure(.extensions, "Next catalog page", error)
         self.hasNextPage = false
       }
     }

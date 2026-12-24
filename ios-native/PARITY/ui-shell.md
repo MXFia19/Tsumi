@@ -256,7 +256,7 @@ and, on desktop, Rendering (ANGLE, now last). Line numbers refer to InterfaceTab
 | 9.12 | Logging Levels (None / All / Interface) | AT 160-167 | — | n.a. (no debug module; system logging) |
 | 9.13 | Toast Levels (All / Warnings / Successes / Errors / None) | AT 168-175 | picker → `toasts` | done (see 4.10) |
 | 9.14 | App and Device Info → Copy To Clipboard | AT 176-178, 74-87 | `ShellDebugSettingsSection.copyDeviceInfo` (version, build, platform, system, model, settings) | done |
-| 9.15 | Log Output (Export Logs / Reset Logs + toasts) | AT 179-187, 18-41 | — | n.a. (desktop log file) |
+| 9.15 | Log Output (Export Logs / Reset Logs + toasts) | AT 179-187, 18-41 | `ShellLogsView` (list, search, Export Logs, Reset Logs), `AppLog` (Core/AppLog.swift: one file on the device, links and keys masked, always on) | done |
 | 9.16 | Open UI Devtools | AT 188-192 | — | n.a. |
 | 9.17 | (iOS) notification permission state, Allow / Open Settings | — | `ShellNotificationPermissionSection`, first section of Settings > Notifications | done (iOS addition) |
 | 9.18 | Changelog tab (last 5 releases, current version) | CT, Changelog.svelte | — | n.a. (L58: the repository is private, so the GitHub releases API has no public feed to show) |

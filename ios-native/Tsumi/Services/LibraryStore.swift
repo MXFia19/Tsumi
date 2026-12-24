@@ -114,6 +114,7 @@ final class LibraryWriter<Value: Encodable>: @unchecked Sendable {
       try JSONEncoder().encode(value).write(to: url, options: .atomic)
     } catch {
       // Storage full: tried again, unless a newer value is already waiting.
+      AppLog.failure(.library, "Saving My Lists", error)
       let retry: Bool = pending.update { current in
         guard current == nil else { return false }
         current = value

@@ -266,9 +266,7 @@ final class SoraCallState: @unchecked Sendable {
   }
 
   func recordException(_ message: String) {
-    #if DEBUG
-    print("[Extension] JavaScript exception: \(message)")
-    #endif
+    AppLog.error(.extensions, "JavaScript exception: \(message)")
     if pendingException == nil { pendingException = message }
   }
 
@@ -324,9 +322,7 @@ final class SoraCallState: @unchecked Sendable {
 enum SoraBridge {
   static func install(in context: JSContext, state: SoraCallState) {
     let log: @convention(block) (String, String) -> Void = { level, message in
-      #if DEBUG
-      print("[Extension \(level)] \(message)")
-      #endif
+      AppLog.store.add(level == "error" ? .error : level == "warn" ? .warning : .debug, .console, message)
     }
 
     let schedule: @convention(block) (JSValue, JSValue) -> Void = { [weak state] identifier, delay in

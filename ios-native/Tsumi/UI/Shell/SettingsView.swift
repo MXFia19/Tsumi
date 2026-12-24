@@ -15,6 +15,7 @@ enum ShellSettingsRoute: Hashable {
   case social
   case extensions
   case app
+  case logs
   case animeSections
   case westernSections
   case homeSections
@@ -96,6 +97,8 @@ struct ShellSettingsDestination: View {
       ShellExtensionsSettingsScreen()
     case .app:
       ShellAppSettingsView()
+    case .logs:
+      ShellLogsView()
     case .animeSections:
       ShellAnimeSectionsView()
     case .westernSections:

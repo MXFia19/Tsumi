@@ -581,6 +581,7 @@ final class LibrarySync {
       }
     } catch {
       let message = (error as? LibrarySyncError)?.message ?? "\(tracker.name) sync failed."
+      AppLog.failure(.library, "\(tracker.name): \(message)", error)
       report(tracker) { status in
         status.busy = false
         status.text = ""

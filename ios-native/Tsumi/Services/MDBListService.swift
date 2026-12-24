@@ -249,6 +249,7 @@ final class MDBListService {
         state = account != nil ? .connected : .disconnected
         return
       }
+      AppLog.failure(.accounts, "MDBList sign-in", error)
       lastError = error.localizedDescription
       state = account != nil ? .connected : .disconnected
     }

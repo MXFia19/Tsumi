@@ -607,6 +607,7 @@ final class PlayerController {
     setBuffering(true, immediate: true)
 
     let server = session.servers[index]
+    AppLog.info(.player, "Loading episode \(session.episode.number) of \(session.media.title.display()), server \(index + 1) of \(session.servers.count) (\(server.title)): \(server.url.isFileURL ? "downloaded file" : server.url.absoluteString)")
     let asset = AVURLAsset(url: server.url, options: PlayerController.assetOptions(for: server.headers))
     let item = AVPlayerItem(asset: asset)
     let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
@@ -810,6 +811,7 @@ final class PlayerController {
   private func handleReady(generation: Int) {
     guard !everReady else { return }
     everReady = true
+    AppLog.info(.player, "Video ready")
     phase = .ready
     if let item = player.currentItem {
       updateDuration(item.duration, generation: generation)
@@ -920,6 +922,13 @@ final class PlayerController {
     guard generation == itemGeneration, !isClosed else { return }
     if failure != nil { return }
     let reason = PlayerFailure.from(error)
+    var report = "\(reason.title) at \(Int(currentTime)) s"
+    if let error { report += ": \(AppLog.describe(error))" }
+    // What the video server answered (HLS): the error itself often only says "unknown error".
+    if let event = player.currentItem?.errorLog()?.events.last {
+      report += "; server: \(event.errorDomain) \(event.errorStatusCode) \(event.errorComment ?? "")"
+    }
+    AppLog.error(.player, report)
     if everReady { saveProgress(force: true) }
     setBuffering(false)
     if !everReady, let next = nextUntriedServer() {
@@ -1015,7 +1024,10 @@ final class PlayerController {
     }
     switch status {
     case .waitingToPlayAtSpecifiedRate:
-      if phase == .ready { setBuffering(true) }
+      if phase == .ready {
+        AppLog.debug(.player, "Waiting for data at \(Int(currentTime)) s (\(player.reasonForWaitingToPlay?.rawValue ?? "unknown"))")
+        setBuffering(true)
+      }
     case .playing:
       setBuffering(false)
     case .paused:
@@ -2116,6 +2128,7 @@ final class PlayerController {
   }
 
   private func pictureInPictureFailed(_ message: String) {
+    AppLog.error(.player, "Picture in Picture failed: \(message)")
     pipStarting = false
     let fallBack = wantsMinimizeOnPiPStart
     wantsMinimizeOnPiPStart = false
@@ -2335,6 +2348,7 @@ final class PlayerController {
   }
 
   func showNotice(_ title: String, _ message: String? = nil, isError: Bool = false) {
+    AppLog.store.add(isError ? .error : .info, .player, message.map { "\(title): \($0)" } ?? title)
     let newNotice = PlayerNotice(title: title, message: message, isError: isError)
     notice = newNotice
     noticeTask?.cancel()

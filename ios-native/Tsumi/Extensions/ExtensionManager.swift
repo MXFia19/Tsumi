@@ -83,6 +83,7 @@ final class ExtensionManager {
   private init() {
     let stored = Self.readStored()
     installed = stored.list
+    AppLog.info(.extensions, "\(stored.list.count) extensions installed, \(stored.list.filter(\.enabled).count) enabled")
     if stored.needsMigration {
       // Manifest URLs saved in UserDefaults by older versions: moved to the Keychain.
       persist()
@@ -265,9 +266,7 @@ final class ExtensionManager {
     guard let config = installedExtension(key) else { return }
     if error is CancellationError { return }
     loadErrors[key] = error.localizedDescription
-    #if DEBUG
-    print("[Extensions] Failed to sync extension \(key): \(error.localizedDescription)")
-    #endif
+    AppLog.failure(.extensions, "Failed to sync extension \(key)", error)
     if loaded[key] == nil, let offline = ExtensionPayloadStore.load(key: key, config: config) {
       loaded[key] = offline
       offlineKeys.insert(key)
@@ -554,9 +553,7 @@ final class ExtensionManager {
         let result = try await ExtensionCalls.call(ext, functionName, arguments)
         results.append((ext.key, result))
       } catch {
-        #if DEBUG
-        print("[Extensions] Error calling \(functionName) on \(ext.key): \(error.localizedDescription)")
-        #endif
+        AppLog.failure(.extensions, "Error calling \(functionName) on \(ext.key)", error)
       }
     }
     return results

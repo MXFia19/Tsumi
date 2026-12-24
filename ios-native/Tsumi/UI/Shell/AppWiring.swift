@@ -212,6 +212,7 @@ enum ShellLaunch {
   static func start() {
     guard !started else { return }
     started = true
+    AppLogSession.start()
     AppWiring.configure()
     Services.shared.start()
     // Home screen widgets and lock screen countdowns (Widgets/TsumiWidgetBridge.swift).
@@ -237,6 +238,7 @@ enum ShellLifecycle {
   static func scenePhaseChanged(_ phase: ScenePhase) {
     switch phase {
     case .active:
+      AppLogSession.onScreen(true)
       // Reconnects the Watch Together trackers dropped while suspended.
       WatchTogetherClient.shared.appBecameActive()
       // Same for the Discord connection (rich presence).
@@ -248,6 +250,7 @@ enum ShellLifecycle {
       LibraryStore.shared.checkIfStale()
       LibrarySync.shared.checkIfStale()
     case .background:
+      AppLogSession.onScreen(false)
       TsumiWidgetBridge.appEnteredBackground()
       // Delivers the queued notifications before the app is suspended (15 s debounce otherwise).
       AppNotificationsService.shared.flush()

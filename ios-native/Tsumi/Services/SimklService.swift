@@ -187,6 +187,7 @@ final class SimklService {
       }
     } catch {
       if Task.isCancelled || error is CancellationError { return }
+      AppLog.failure(.accounts, "Simkl sign-in", error)
       lastError = error.localizedDescription
       userCode = nil
       signInURL = nil

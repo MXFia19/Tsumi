@@ -113,9 +113,7 @@ final class ExtensionPickerModel {
             }
             return (key: ext.key, group: found, failed: false)
           } catch {
-            #if DEBUG
-            print("[Extensions] Extension \(ext.key) search failed: \(error.localizedDescription)")
-            #endif
+            AppLog.failure(.extensions, "Extension \(ext.key) search failed", error)
             return (key: ext.key, group: nil, failed: !PlaybackResolver.isCancellation(error))
           }
         }
@@ -178,6 +176,7 @@ final class ExtensionPickerModel {
         guard let self else { return }
         self.playingResultID = nil
         if PlaybackResolver.isCancellation(error) { return }
+        AppLog.failure(.extensions, "\(ext.key) could not open episode \(episode.number) of \(media.title.display())", error)
         self.errorMessage = PlaybackResolver.manualFailureMessage(error)
       }
     }
@@ -239,6 +238,7 @@ final class PlaybackRequestCoordinator {
 
   /// playAnime(media, episode, force): `force` skips the default extension and shows every result.
   func play(media: Media, episode: EpisodeRef, force: Bool = false) {
+    AppLog.info(.player, "Opening episode \(episode.number) of \(media.title.display()) (\(media.id))")
     // A Sora module result played as it is has no AniList / TMDB title to search the extensions for (nor
     // downloads): its own module plays the episode its module page listed, or nothing.
     if media.isSoraResult {
@@ -324,9 +324,7 @@ final class PlaybackRequestCoordinator {
       }
     } catch {
       guard isShowing(model), !PlaybackResolver.isCancellation(error) else { return }
-      #if DEBUG
-      print("[Extensions] Default extension auto-play failed: \(error.localizedDescription)")
-      #endif
+      AppLog.failure(.extensions, "Default extension auto-play failed", error)
       openPicker(media: model.media, episode: model.episode, defaultFailed: true, failReason: PlaybackResolver.failureReason(error))
     }
   }
@@ -348,9 +346,7 @@ final class PlaybackRequestCoordinator {
       }
     } catch {
       guard isShowing(model), !PlaybackResolver.isCancellation(error) else { return }
-      #if DEBUG
-      print("[Extensions] Sora module result failed: \(error.localizedDescription)")
-      #endif
+      AppLog.failure(.extensions, "Sora module result failed", error)
       openPicker(
         media: model.media,
         episode: model.episode,
@@ -376,9 +372,7 @@ final class PlaybackRequestCoordinator {
       }
     } catch {
       guard isShowing(model), !PlaybackResolver.isCancellation(error) else { return }
-      #if DEBUG
-      print("[Extensions] Sora module episode failed: \(error.localizedDescription)")
-      #endif
+      AppLog.failure(.extensions, "Sora module episode failed", error)
       presentation = nil
       ServiceMessages.shared.post(.error, PlaybackResolver.manualFailureMessage(error), "\(model.title) (\(SoraSearchSource.moduleName(source.extensionKey)))")
     }

@@ -50,8 +50,15 @@ enum HTTP {
     request.httpMethod = method
     for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
     request.httpBody = body
-    let (data, response) = try await session.data(for: request)
+    let (data, response): (Data, URLResponse)
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch {
+      AppLog.failure(.network, "\(method) \(url.absoluteString)", error)
+      throw error
+    }
     guard let http = response as? HTTPURLResponse else { throw HTTPError.invalidResponse }
+    if http.statusCode >= 400 { AppLog.warning(.network, "\(method) \(url.absoluteString): HTTP \(http.statusCode)") }
     if !allowErrorStatus, !(200..<300).contains(http.statusCode) { throw HTTPError.status(http.statusCode, url) }
     return (data, http)
   }
@@ -61,6 +68,7 @@ enum HTTP {
     do {
       return try decoder.decode(T.self, from: data)
     } catch {
+      AppLog.error(.network, "Unexpected answer of \(url.absoluteString): \(String(describing: error))")
       throw HTTPError.decoding(String(describing: error))
     }
   }

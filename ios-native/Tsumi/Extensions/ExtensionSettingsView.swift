@@ -683,6 +683,7 @@ struct ExtensionSettingsView: View {
         // The address was edited meanwhile: this preview is for another one.
         if sourceURL == url { preview = loaded }
       } catch {
+        AppLog.failure(.extensions, "Adding \(url)", error)
         failedSource = error.localizedDescription.isEmpty ? "Failed to load extension" : error.localizedDescription
       }
       pendingSource = false

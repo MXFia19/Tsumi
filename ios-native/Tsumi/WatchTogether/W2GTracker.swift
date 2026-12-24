@@ -143,6 +143,7 @@ final class W2GTrackerConnection {
   private func socketOpened(_ gen: Int) {
     guard gen == generation, !isDestroyed else { return }
     isConnected = true
+    AppLog.info(.watchTogether, "Connected to \(announceURL.host ?? "tracker")")
     if reconnecting {
       reconnecting = false
       retries = 0
@@ -175,6 +176,7 @@ final class W2GTrackerConnection {
   /// websocket-tracker.js `_onSocketClose` / `_onSocketError`: drop everything, reconnect later.
   private func socketFailed(_ gen: Int) {
     guard gen == generation, !isDestroyed else { return }
+    AppLog.warning(.watchTogether, "Connection to \(announceURL.host ?? "tracker") lost or refused (attempt \(retries + 1))")
     teardownSocket()
     swarm?.trackerStatusChanged()
     scheduleReconnect()

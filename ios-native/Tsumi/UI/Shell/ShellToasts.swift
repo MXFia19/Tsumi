@@ -269,6 +269,7 @@ final class ShellConnectionMonitor {
   func update(offline: Bool) {
     guard offline != isOffline else { return }
     isOffline = offline
+    AppLog.warning(.network, offline ? "The device is offline" : "The device is online again")
     restoredTask?.cancel()
     if offline {
       showRestored = false

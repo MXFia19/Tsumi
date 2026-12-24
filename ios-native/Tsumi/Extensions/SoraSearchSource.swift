@@ -194,9 +194,7 @@ enum SoraSearchSource {
       let raw = try await ExtensionCalls.extractDetails(ext, href: href)
       return aliases(fromDetails: raw)
     } catch {
-      #if DEBUG
-      print("[Sora search] extractDetails failed: \(error.localizedDescription)")
-      #endif
+      AppLog.failure(.extensions, "extractDetails failed", error)
       return []
     }
   }

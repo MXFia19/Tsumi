@@ -340,6 +340,7 @@ final class TraktService {
         state = token != nil ? .connected : .disconnected
         return
       }
+      AppLog.failure(.accounts, "Trakt sign-in", error)
       lastError = error.localizedDescription
       state = token != nil ? .connected : .disconnected
     }

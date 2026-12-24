@@ -426,6 +426,7 @@ final class DownloadCenter {
   }
 
   private func run(_ id: String) {
+    AppLog.info(.downloads, "\(id): getting a link")
     update(id) {
       $0.status = .resolving
       $0.error = nil
@@ -468,6 +469,7 @@ final class DownloadCenter {
   /// Failure: retried with a fresh link (expired links are the usual cause) unless final.
   private func failed(_ id: String, _ error: Error) {
     guard let item = self.item(id), item.status != .paused else { return }
+    AppLog.failure(.downloads, "\(id): failed at \(DownloadNaming.bytes(item.bytes)) of \(DownloadNaming.bytes(item.totalBytes)) (attempt \(item.attempts + 1))", error)
     if ShellConnectionMonitor.shared.isOffline {
       // Connection lost: continue once it is back (pump runs again then).
       update(id) {
@@ -571,6 +573,7 @@ final class DownloadCenter {
         return
       } catch {
         if error is DownloadSuperseded || ShellConnectionMonitor.shared.isOffline || !Self.isServerProblem(error) { throw error }
+        AppLog.failure(.downloads, "\(id): server \(index + 1) of \(candidates.count) (\(candidate.title ?? "unnamed"))", error, level: .warning)
         lastError = error
       }
     }
@@ -709,6 +712,7 @@ final class DownloadCenter {
     partSaved.removeValue(forKey: id)
     refreshPartProgress(id)
     save()
+    AppLog.info(.downloads, "\(id): \(DownloadNaming.bytes(size)) file in parts, \(missing.count) to download")
     if missing.isEmpty {
       finishFiles(id)
       return
@@ -721,6 +725,7 @@ final class DownloadCenter {
 
   private func startFile(_ id: String, stream: ResolvedStream) {
     guard let session = fileSession else { return }
+    AppLog.info(.downloads, "\(id): whole file in one request (no part support, or resuming)")
     if parts(id) != nil {
       DownloadParts.removeParts(in: DownloadStorage.folder(id))
       update(id) {
@@ -847,6 +852,7 @@ final class DownloadCenter {
 
   private func startAsset(_ id: String, asset: AVURLAsset, audioSelection: AVMediaSelection?, variant: HLSVariant?, duration: Double) throws {
     guard let session = assetSession, let item = self.item(id) else { return }
+    AppLog.info(.downloads, "\(id): HLS stream")
     // A previous task of this download (suspended, then queued again) is replaced: cancelled first, its partial
     // package is deleted when the cancel completes.
     if let previous = assetTasks.removeValue(forKey: id) {
@@ -927,6 +933,7 @@ final class DownloadCenter {
       $0.progress = resources.isEmpty ? 0 : min(Double(done) / Double(resources.count), 0.999)
       $0.totalBytes = done > 0 ? Int64(Double(bytes) / Double(done) * Double(resources.count)) : 0
     }
+    AppLog.info(.downloads, "\(id): HLS segments, \(remaining.count) of \(resources.count) to download")
     if remaining.isEmpty {
       finishFiles(id)
       return
@@ -1099,6 +1106,7 @@ final class DownloadCenter {
         return
       }
       let failures = (segmentFailures[failureKey] ?? 0) + 1
+      AppLog.warning(.downloads, "\(id): \(result.tag.file) failed (\(failures)), HTTP \(result.status ?? 0)\(result.error.map { ", " + AppLog.describe($0) } ?? "")")
       segmentFailures[failureKey] = failures
       let status = result.status ?? 0
       let expired = [401, 403, 404, 410].contains(status)
@@ -1208,6 +1216,7 @@ final class DownloadCenter {
     partWritten.removeValue(forKey: id)
     partSaved.removeValue(forKey: id)
     update(id) { $0.status = .downloading }
+    AppLog.info(.downloads, "\(id): every part is saved, joining them")
     let task = Task.detached(priority: .userInitiated) { try parts.join() }
     joinTasks[id] = task
     let background = DownloadBackgroundTask()
@@ -1240,6 +1249,7 @@ final class DownloadCenter {
       $0.totalBytes = size
       $0.seed = nil
     }
+    AppLog.info(.downloads, "\(id): complete, \(DownloadNaming.bytes(size))")
     writeMetadata(id)
     save(now: true)
     pump()

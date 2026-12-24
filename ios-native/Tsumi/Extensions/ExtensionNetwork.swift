@@ -322,6 +322,12 @@ final class ExtensionFetchSession: NSObject, URLSessionDataDelegate, @unchecked 
     let handler = handlers.removeValue(forKey: task.taskIdentifier)
     lock.unlock()
     guard let handler else { return }
+    let link = task.originalRequest?.url?.absoluteString ?? "?"
+    if let failure = handler.failure ?? error {
+      AppLog.failure(.extensions, "Request to \(link)", failure)
+    } else if let status = (task.response as? HTTPURLResponse)?.statusCode, status >= 400 {
+      AppLog.warning(.extensions, "Request to \(link): HTTP \(status)")
+    }
     if let failure = handler.failure {
       handler.completion(.failure(failure))
     } else if let error {

@@ -747,6 +747,8 @@ final class ServiceMessages {
   /// Id of the toast added, nil when the setting hides it.
   @discardableResult
   private func append(_ kind: Kind, _ title: String, _ detail: String, actionLabel: String?) -> UUID? {
+    let level: AppLog.Level = kind == .error ? .error : kind == .warning ? .warning : .info
+    AppLog.store.add(level, .message, detail.isEmpty ? title : "\(title): \(detail)")
     let setting = AppSettings.shared.values.toasts
     let allowed: Bool
     switch kind {

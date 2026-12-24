@@ -4,8 +4,8 @@ import UserNotifications
 
 // Settings > App (common/routes/settings/tabs/AppTab.svelte): about, query complexity, resets with
 // confirmation (ConfirmButton.svelte), settings import / export / reset, toast levels, app and device info (the iOS
-// notification permission is in Settings > Notifications). Desktop only parts (exit action, DNS over HTTPS, logging levels, log
-// files, devtools, updater) and the changelog are not applicable; new versions are announced by AppUpdateChecker
+// notification permission is in Settings > Notifications). Desktop only parts (exit action, DNS over HTTPS, logging levels,
+// devtools, updater) and the changelog are not applicable; new versions are announced by AppUpdateChecker
 // (Settings row and banner).
 
 /// Actions guarded by "Confirm Reset" (and the settings import, which replaces every setting too).
@@ -430,6 +430,12 @@ struct ShellDebugSettingsSection: View {
       ) {
         Button("Copy To Clipboard") { copyDeviceInfo() }
           .buttonStyle(.bordered)
+      }
+      NavigationLink(value: ShellSettingsRoute.logs) {
+        ShellSettingText(
+          title: "Logs",
+          description: "What the app did and what went wrong: network, extensions, player, downloads, Watch Together, crashes. Export them when you report a problem."
+        )
       }
     } header: {
       Text("Debug Settings")

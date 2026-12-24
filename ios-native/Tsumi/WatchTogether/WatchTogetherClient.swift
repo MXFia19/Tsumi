@@ -475,11 +475,13 @@ final class WatchTogetherClient {
     lastPathSignature = signature
     // The first report is the network we started on.
     guard let previous, previous != signature, satisfied else { return }
+    AppLog.info(.watchTogether, "Network changed, connecting again")
     swarm?.refresh()
   }
 
   private func start(code requested: String?) {
     leave()
+    AppLog.info(.watchTogether, requested == nil ? "Lobby created" : "Joining a lobby")
     let lobbyCode = requested ?? W2GHex.randomCode(16)
     if let viewer = currentUser() {
       selfUser = W2GUser(viewer: viewer)
@@ -533,6 +535,7 @@ final class WatchTogetherClient {
   }
 
   private func post(title: String, message: String) {
+    AppLog.info(.watchTogether, "\(title): \(message)")
     notice = W2GNotice(title: title, message: message)
     onNotice?(title, message)
   }
@@ -1133,6 +1136,7 @@ final class WatchTogetherClient {
   /// #onPeerconnect: introduce ourselves; the host also sends `host` and the current state.
   private func peerConnected(_ peerId: String) {
     peerConnectedAt[peerId] = W2GSync.nowMs()
+    AppLog.info(.watchTogether, "Member connected")
     sendEvent(to: peerId, type: "init", payload: initPayload)
     if isHost {
       sendEvent(to: peerId, type: "host", payload: hostPayload(key: selfKey))
@@ -1171,6 +1175,7 @@ final class WatchTogetherClient {
 
   /// #onPeerclose
   private func peerClosed(_ peerId: String) {
+    AppLog.info(.watchTogether, "Member connection closed")
     peerConnectedAt[peerId] = nil
     rates[peerId] = nil
     refreshStatus()
