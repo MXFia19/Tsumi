@@ -378,6 +378,7 @@ actor SearchRelevancePager {
         result.page.items.forEach(add)
         snapshot.hasNextPage = result.page.hasNextPage
       } catch {
+        AppLog.failure(.library, "Search page \(sourcePage) failed", error, level: .warning)
         snapshot.hasNextPage = false
         if snapshot.items.isEmpty && batch.isEmpty { snapshot.failure = error }
         break

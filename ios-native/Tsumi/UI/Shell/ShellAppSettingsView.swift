@@ -344,6 +344,7 @@ enum ShellSettingsTransfer {
           ExtensionManager.shared.setLinkResults(key, item.linkResults)
           ExtensionManager.shared.setDisabledScrapers(key, item.disabledScrapers)
         } catch {
+          AppLog.failure(.extensions, "Importing an extension of the settings file", error, level: .warning)
           failed += 1
         }
       }

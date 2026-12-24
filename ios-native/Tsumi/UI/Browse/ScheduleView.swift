@@ -164,6 +164,7 @@ final class BrowseScheduleModel {
       hasNextPage = result.hasNextPage
       phase = .loaded
     } catch {
+      AppLog.failure(.library, "Schedule screen failed", error, level: .warning)
       guard current == token else { return }
       if Task.isCancelled {
         lastRunKey = nil
@@ -193,6 +194,7 @@ final class BrowseScheduleModel {
       entries.sort { $0.airingAt < $1.airingAt }
       hasNextPage = result.hasNextPage && added > 0
     } catch {
+      AppLog.failure(.library, "Next page of the schedule failed", error, level: .warning)
       isLoadingMore = false
       guard current == token else { return }
       hasNextPage = false

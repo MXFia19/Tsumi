@@ -63,6 +63,7 @@ final class ExtensionImageLoader: @unchecked Sendable {
       cache.setObject(image, forKey: key as NSString, cost: max(cost, 1))
       return image
     } catch {
+      AppLog.failure(.extensions, "Image of an extension not loaded", error, level: .debug)
       // Too large or a blocked redirect: final. Network failures and cancellations are tried again later.
       if error is ExtensionFailure {
         failures.update { $0.insert(key) }

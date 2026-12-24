@@ -58,7 +58,10 @@ final class AppUpdateChecker {
     do {
       let (data, response) = try await URLSession.shared.data(for: request)
       // 404: no published release yet.
-      guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 || status == 404 else { return }
+      guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 || status == 404 else {
+        AppLog.warning(.app, "Update check refused by GitHub: HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+        return
+      }
       lastCheck = Date()
       guard status == 200 else {
         available = nil
@@ -66,12 +69,14 @@ final class AppUpdateChecker {
       }
       let release = try JSONDecoder().decode(GitHubLatestRelease.self, from: data)
       let version = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
+      AppLog.info(.app, "Update check: last version \(version), installed \(installedVersion)")
       if Self.isVersion(version, newerThan: installedVersion) {
         available = AppUpdate(version: version, releaseURL: release.htmlURL)
       } else {
         available = nil
       }
     } catch {
+      AppLog.failure(.app, "Update check", error, level: .warning)
       // Offline or unexpected answer: try again on the next launch / foreground.
     }
   }

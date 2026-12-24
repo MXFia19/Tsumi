@@ -80,7 +80,11 @@ enum TsumiKeychain {
     ]
     var result: AnyObject?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
-    guard status == errSecSuccess else { return nil }
+    guard status == errSecSuccess else {
+      // -25308: device locked since its restart.
+      if status != errSecItemNotFound { AppLog.warning(.accounts, "Keychain: \(account) could not be read (code \(status))") }
+      return nil
+    }
     return result as? Data
   }
 
@@ -100,8 +104,11 @@ enum TsumiKeychain {
     if status == errSecItemNotFound {
       var insert = query
       for (key, value) in attributes { insert[key] = value }
-      return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
+      let added = SecItemAdd(insert as CFDictionary, nil)
+      if added != errSecSuccess { AppLog.error(.accounts, "Keychain: \(account) could not be added (code \(added))") }
+      return added == errSecSuccess
     }
+    AppLog.error(.accounts, "Keychain: \(account) could not be saved (code \(status))")
     return false
   }
 
@@ -136,9 +143,15 @@ final class AccountStore: @unchecked Sendable {
 
   private init() {
     var initial = Snapshot()
-    if let data = TsumiKeychain.data(for: Self.keychainAccount), let decoded = try? JSONDecoder().decode(Snapshot.self, from: data) {
-      initial = decoded
+    if let data = TsumiKeychain.data(for: Self.keychainAccount) {
+      do {
+        initial = try JSONDecoder().decode(Snapshot.self, from: data)
+      } catch {
+        AppLog.failure(.accounts, "The saved accounts are unreadable", error)
+      }
     }
+    let current = initial.current.map { "signed in to \($0.viewer.service.rawValue)\($0.reauth ? " (session expired)" : "")" } ?? "not signed in"
+    AppLog.info(.accounts, "Accounts: \(current), \(initial.others.count) other profile(s)")
     state = ServiceLocked(initial)
   }
 
@@ -178,6 +191,7 @@ final class AccountStore: @unchecked Sendable {
 
   /// Marks a profile (AniList or MyAnimeList) as needing a new login.
   func markReauth(token: String) {
+    AppLog.warning(.accounts, "A session expired, a new login is needed")
     mutate { value in
       if value.current?.token == token {
         value.current?.reauth = true
@@ -192,8 +206,10 @@ final class AccountStore: @unchecked Sendable {
   }
 
   private func persist(_ snapshot: Snapshot) {
-    if let data = try? JSONEncoder().encode(snapshot) {
-      TsumiKeychain.set(data, for: Self.keychainAccount)
+    do {
+      TsumiKeychain.set(try JSONEncoder().encode(snapshot), for: Self.keychainAccount)
+    } catch {
+      AppLog.failure(.accounts, "Saving the accounts", error)
     }
     DispatchQueue.main.async {
       NotificationCenter.default.post(name: AccountStore.didChange, object: nil)

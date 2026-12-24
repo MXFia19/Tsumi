@@ -153,10 +153,14 @@ enum PlaybackResolver {
         score: titleScore(title, item.title)
       )
     }
-    return scored.enumerated().sorted { lhs, rhs in
+    let sorted = scored.enumerated().sorted { lhs, rhs in
       if lhs.element.score != rhs.element.score { return lhs.element.score > rhs.element.score }
       return lhs.offset < rhs.offset
     }.map { $0.element }
+    if let best = sorted.first {
+      AppLog.debug(.extensions, "\(ext.key): best result for \"\(title)\" is \"\(best.title)\" (match \(best.score) %)")
+    }
+    return sorted
   }
 
   /// Group of results for the picker (nil when the extension found nothing).
@@ -171,6 +175,16 @@ enum PlaybackResolver {
     try await resolveSourceStream(ext, href: href, episode: episode).stream
   }
 
+  private static func logPick(_ ext: LoadedExtension, _ episodes: [ExtensionEpisode], _ match: ExtensionEpisode?, for episode: EpisodeRef) {
+    let wanted = episode.season.map { "S\($0)E\(episode.localEpisode ?? episode.number)" } ?? "episode \(episode.number)"
+    guard let match else {
+      let numbers = episodes.prefix(12).map { episode in (episode.season.map { "S\(Int($0))E" } ?? "") + String(format: "%g", episode.number) }
+      AppLog.warning(.extensions, "\(ext.key): \(wanted) is not in the list (\(numbers.joined(separator: ", "))\(episodes.count > 12 ? "..." : ""))")
+      return
+    }
+    AppLog.debug(.extensions, "\(ext.key): \(wanted) is \(match.season.map { "season \(String(format: "%g", $0)), " } ?? "")number \(String(format: "%g", match.number)) of the list")
+  }
+
   /// Same as `resolveStream`, keeping the result and the episode that plays. `strict` (next / previous episode
   /// from a remembered result) refuses the first-episode fallback when the result lists several episodes.
   static func resolveSourceStream(
@@ -183,6 +197,7 @@ enum PlaybackResolver {
     let episodes = try await ExtensionCalls.extractEpisodes(ext, href: href)
     guard let first = episodes.first else { throw PlaybackResolutionError.noEpisodes }
     let match = matchEpisode(episodes, for: episode)
+    logPick(ext, episodes, match, for: episode)
     if strict && match == nil && episodes.count > 1 { throw PlaybackResolutionError.noEpisodes }
     let target = match ?? first
     let stream = try await fetchStream(ext, episodeHref: target.href)
@@ -197,8 +212,11 @@ enum PlaybackResolver {
   static func fetchStream(_ ext: LoadedExtension, episodeHref: String) async throws -> ExtensionStream {
     let raw = try await ExtensionCalls.extractStream(ext, href: episodeHref)
     guard let parsed = ExtensionStreamParser.streamData(from: raw), let stream = ExtensionStream(parsed: parsed) else {
+      AppLog.warning(.extensions, "\(ext.key): the answer holds no playable link (\(raw.map { String(describing: type(of: $0)) } ?? "nothing"))")
       throw PlaybackResolutionError.noStreamURL
     }
+    let servers = stream.servers.map { "\($0.title) (\($0.url.absoluteString)\($0.headers.isEmpty ? "" : ", \($0.headers.count) headers"))" }
+    AppLog.info(.extensions, "\(ext.key): \(servers.count) server(s), \(stream.subtitleURL == nil ? "no subtitle file" : "with a subtitle file"): \(servers.prefix(8).joined(separator: "; "))")
     return stream
   }
 
@@ -231,7 +249,9 @@ enum PlaybackResolver {
     onStatus("Extracting episodes...")
     let episodes = try await ExtensionCalls.extractEpisodes(ext, href: best.href)
     guard let first = episodes.first else { throw PlaybackResolutionError.noEpisodes }
-    let target = matchEpisode(episodes, for: episode) ?? first
+    let match = matchEpisode(episodes, for: episode)
+    logPick(ext, episodes, match, for: episode)
+    let target = match ?? first
 
     onStatus("Loading stream...")
     let found = try await fetchStream(ext, episodeHref: target.href)
@@ -259,6 +279,7 @@ enum PlaybackResolver {
     try Task.checkCancellation()
     guard let first = episodes.first else { throw PlaybackResolutionError.noEpisodes }
     let match = matchEpisode(episodes, for: episode)
+    logPick(ext, episodes, match, for: episode)
     if match == nil && episodes.count > 1 {
       let name: String
       if let season = episode.season, let local = episode.localEpisode {
@@ -296,6 +317,7 @@ enum PlaybackResolver {
   static func nextStep(media: Media, episode: EpisodeRef, stream: ExtensionStream, extensionKey: String) -> PlaybackResolutionStep {
     if stream.needsServerChoice {
       if let index = stream.rememberedIndex(StreamSessionMemory.preferredServerTitle) {
+        AppLog.debug(.extensions, "Server \(index + 1) picked: the one used before")
         return .ready(playback(media: media, episode: episode, stream: stream, selectedIndex: index, extensionKey: extensionKey))
       }
       return .chooseServer(PlaybackServerChoice(media: media, episode: episode, stream: stream, extensionKey: extensionKey))

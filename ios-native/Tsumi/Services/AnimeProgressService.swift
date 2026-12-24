@@ -155,7 +155,12 @@ final class AnimeProgressService {
 
   @discardableResult
   nonisolated private static func write(_ records: [EpisodeProgressRecord], to url: URL) -> Bool {
-    guard let data = try? JSONEncoder().encode(records) else { return false }
-    return (try? data.write(to: url, options: .atomic)) != nil
+    do {
+      try JSONEncoder().encode(records).write(to: url, options: .atomic)
+      return true
+    } catch {
+      AppLog.failure(.library, "Saving the playback positions", error)
+      return false
+    }
   }
 }

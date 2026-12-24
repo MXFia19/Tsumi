@@ -348,6 +348,7 @@ final class AnimeScheduleService: @unchecked Sendable {
         result = ScheduleManifestCheck(changed: false, force: false, previous: previous, current: latest)
       }
     } catch {
+      AppLog.failure(.library, "Schedule version not checked", error, level: .warning)
       result = previous != nil
         ? ScheduleManifestCheck(changed: false, force: false, previous: previous, current: nil)
         : ScheduleManifestCheck(changed: true, force: true, previous: nil, current: nil)
@@ -375,6 +376,7 @@ final class AnimeScheduleService: @unchecked Sendable {
         await manifestStore.update(feed, schedule: schedule, value: current.value(feed, schedule: schedule))
       }
     } catch {
+      AppLog.failure(.library, "Schedule \(name) not updated, the saved copy is used when there is one", error, level: .warning)
       guard let cached = await DiskCache.shared.get(cacheKey, as: T.self, allowExpired: true) else { throw error }
       content = cached
     }

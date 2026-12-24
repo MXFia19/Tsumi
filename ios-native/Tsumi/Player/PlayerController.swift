@@ -160,6 +160,8 @@ final class PlayerController {
   @ObservationIgnored private var resumePlaybackAfterLoad = false
   @ObservationIgnored private var flagsTask: Task<PlayerEpisodeFlags?, Never>?
   @ObservationIgnored private var bufferingTask: Task<Void, Never>?
+  /// For the log: when the current server started to load.
+  @ObservationIgnored private var loadStarted = Date()
   @ObservationIgnored private var noticeTask: Task<Void, Never>?
   @ObservationIgnored private var previewTask: Task<Void, Never>?
   @ObservationIgnored private var statsTask: Task<Void, Never>?
@@ -418,6 +420,7 @@ final class PlayerController {
   func startIfNeeded() {
     guard !didStart, !isClosed else { return }
     didStart = true
+    AppLog.info(.player, "Player opened: \(session.media.title.display()) episode \(session.episode.number), source \(sourceName ?? "unknown"), \(session.servers.count) server(s)")
     PlayerAudioSession.activate()
     installPlayerObservers()
     installAppObservers()
@@ -455,10 +458,29 @@ final class PlayerController {
   func close() {
     guard !isClosed else { return }
     if everReady { saveProgress(force: true) }
+    AppLog.info(.player, "Player closed at \(logPosition)")
+    logStreamQuality()
     isClosed = true
     if isPictureInPictureActive { pip.stop() }
     tearDown()
     onClose?()
+  }
+
+  /// "754 s of 1420 s"
+  private var logPosition: String {
+    "\(Int(currentTime.isFinite ? currentTime : 0)) s of \(Int(duration.isFinite ? duration : 0)) s"
+  }
+
+  /// Speed of a stream so far: tells a slow server from a problem of the app.
+  private func logStreamQuality() {
+    guard let event = player.currentItem?.accessLog()?.events.last else { return }
+    func megabits(_ value: Double) -> String { value.isFinite && value > 0 ? String(format: "%.1f Mb/s", value / 1_000_000) : "unknown" }
+    AppLog.info(.player, "Stream: quality \(megabits(event.indicatedBitrate)), connection \(megabits(event.observedBitrate)), \(max(event.numberOfStalls, 0)) stalls")
+  }
+
+  private static var audioOutput: String {
+    let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
+    return outputs.isEmpty ? "none" : outputs.joined(separator: ", ")
   }
 
   private func tearDown() {
@@ -552,6 +574,7 @@ final class PlayerController {
        resume.isFinite, resume >= PlayerController.minResumeTime {
       pendingSeek = .restore(resume)
     }
+    if case .restore(let time)? = pendingSeek { AppLog.debug(.player, "Saved position: \(Int(time)) s") }
     startFlagsLookup(for: newSession)
     thumbnailCache = [:]
     lastVideoFrame = nil
@@ -607,6 +630,7 @@ final class PlayerController {
     setBuffering(true, immediate: true)
 
     let server = session.servers[index]
+    loadStarted = Date()
     AppLog.info(.player, "Loading episode \(session.episode.number) of \(session.media.title.display()), server \(index + 1) of \(session.servers.count) (\(server.title)): \(server.url.isFileURL ? "downloaded file" : server.url.absoluteString)")
     let asset = AVURLAsset(url: server.url, options: PlayerController.assetOptions(for: server.headers))
     let item = AVPlayerItem(asset: asset)
@@ -706,6 +730,21 @@ final class PlayerController {
         self?.updateVideoSize(size, generation: generation)
       }
       .store(in: &itemCancellables)
+    NotificationCenter.default.publisher(for: AVPlayerItem.playbackStalledNotification, object: item)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        guard let self else { return }
+        AppLog.warning(.player, "Playback stalled at \(self.logPosition), the data comes too slowly")
+        self.logStreamQuality()
+      }
+      .store(in: &itemCancellables)
+    NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak item] _ in
+        guard let event = item?.errorLog()?.events.last else { return }
+        AppLog.warning(.player, "Stream problem: \(event.errorDomain) \(event.errorStatusCode) \(event.errorComment ?? "")\(event.uri.map { ", \($0)" } ?? "")")
+      }
+      .store(in: &itemCancellables)
     NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
       .receive(on: DispatchQueue.main)
       .sink { [weak self] _ in
@@ -760,6 +799,12 @@ final class PlayerController {
         self?.playingBeforeResign = false
       }
       .store(in: &appCancellables)
+    center.publisher(for: AVAudioSession.routeChangeNotification)
+      .receive(on: DispatchQueue.main)
+      .sink { _ in
+        AppLog.info(.player, "Sound output: \(PlayerController.audioOutput)")
+      }
+      .store(in: &appCancellables)
     center.publisher(for: AVAudioSession.interruptionNotification)
       .map { note -> (type: UInt?, options: UInt?) in
         (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -811,11 +856,11 @@ final class PlayerController {
   private func handleReady(generation: Int) {
     guard !everReady else { return }
     everReady = true
-    AppLog.info(.player, "Video ready")
     phase = .ready
     if let item = player.currentItem {
       updateDuration(item.duration, generation: generation)
     }
+    AppLog.info(.player, "Video ready in \(AppLog.elapsed(since: loadStarted)), \(Int(duration.isFinite ? duration : 0)) s long, sound output: \(PlayerController.audioOutput)")
     setBuffering(false)
     Task { [weak self] in
       await self?.loadMediaSelection(generation: generation)
@@ -859,6 +904,7 @@ final class PlayerController {
       target = time
     }
     guard target > 0 else { return }
+    AppLog.info(.player, "Starting at \(Int(target)) s")
     performSeek(to: target) { [weak self] in
       // Loading a file (resume position) is not a user action for Watch Together.
       self?.emitLocalState(announce: false)
@@ -909,6 +955,7 @@ final class PlayerController {
     // A Watch Together state was applied: the lobby decides (no filler prompt pausing the others).
     if autoplayHandledByRemote { return }
     if let label = flags?.promptLabel {
+      AppLog.info(.player, "\(label) episode: asking before playing")
       fillerPrompt = label
       player.pause()
       return
@@ -955,6 +1002,8 @@ final class PlayerController {
   private func handleEnded(generation: Int) {
     guard generation == itemGeneration, !isClosed else { return }
     hasEnded = true
+    AppLog.info(.player, "End of the episode (\(logPosition))")
+    logStreamQuality()
     if duration.isFinite && duration > 0 { currentTime = duration }
     checkCompletion()
     saveProgress(force: true)
@@ -987,6 +1036,7 @@ final class PlayerController {
 
   private func updateVideoSize(_ size: CGSize, generation: Int) {
     guard generation == itemGeneration, size.width > 0, size.height > 0, size != videoSize else { return }
+    AppLog.debug(.player, "Picture: \(Int(size.width))×\(Int(size.height))")
     videoSize = size
   }
 
@@ -1012,6 +1062,7 @@ final class PlayerController {
     // Paused or ended while held: back to the normal rate (the release then does nothing more).
     if !playing { stopHoldSpeed(pause: false) }
     if playing != isPlaying {
+      AppLog.info(.player, "\(playing ? "Playing" : "Paused") at \(logPosition)")
       isPlaying = playing
       if playing {
         hasEnded = false
@@ -1101,6 +1152,7 @@ final class PlayerController {
     if everReady { saveProgress(force: true) }
     if isPictureInPictureActive || pipStarting || player.isExternalPlaybackActive { return }
     let wasPlaying = isPlaying || playingBeforeResign
+    AppLog.debug(.player, "App in the background: \(AppSettings.shared.values.playerPause ? "the video pauses" : "the sound goes on")")
     if AppSettings.shared.values.playerPause {
       pausedByBackground = wasPlaying
       if isPlaying { player.pause() }
@@ -1129,9 +1181,11 @@ final class PlayerController {
     guard let type, let interruption = AVAudioSession.InterruptionType(rawValue: type) else { return }
     switch interruption {
     case .began:
+      AppLog.info(.player, "Sound interrupted by iOS (call, alarm, another app)")
       interruptedWhilePlaying = isPlaying || playingBeforeResign
     case .ended:
       let shouldResume = AVAudioSession.InterruptionOptions(rawValue: options ?? 0).contains(.shouldResume)
+      AppLog.info(.player, "Sound interruption over\(shouldResume && interruptedWhilePlaying ? ", playing again" : "")")
       if shouldResume && interruptedWhilePlaying && !isClosed { player.play() }
       interruptedWhilePlaying = false
     @unknown default:
@@ -1169,6 +1223,7 @@ final class PlayerController {
   func seek(to time: Double) {
     guard everReady, !isClosed else { return }
     let origin = currentTime
+    AppLog.debug(.player, "Seek from \(Int(origin.isFinite ? origin : 0)) s to \(Int(time.isFinite ? min(max(time, 0), 1_000_000) : 0)) s")
     performSeek(to: time) { [weak self] in
       self?.emitLocalState(seekFrom: origin)
       self?.updateNowPlayingPlayback()
@@ -1213,6 +1268,7 @@ final class PlayerController {
     previewTask = nil
     scrubPreview = nil
     let origin = scrubOrigin ?? target
+    AppLog.debug(.player, "Seekbar: from \(Int(origin)) s to \(Int(target)) s")
     scrubOrigin = nil
     performSeek(to: target, precise: true) { [weak self] in
       guard let self else { return }
@@ -1302,6 +1358,7 @@ final class PlayerController {
   func setRate(_ rate: Float) {
     guard rate.isFinite else { return }
     let clamped = min(max(rate, 0.1), 4)
+    if clamped != playbackRate { AppLog.info(.player, "Speed: \(PlayerController.rateLabel(clamped))") }
     playbackRate = clamped
     PlayerPreferences.playbackRate = clamped
     player.defaultRate = clamped
@@ -1357,6 +1414,7 @@ final class PlayerController {
   /// switchServer: loads another server and keeps the position.
   func switchServer(to index: Int) {
     guard session.servers.indices.contains(index), index != activeServerIndex || failure != nil else { return }
+    AppLog.info(.player, "Changing to server \(index + 1) at \(logPosition)")
     if everReady, currentTime > 0, pendingSeek == nil {
       pendingSeek = .exact(currentTime)
     }
@@ -1372,6 +1430,7 @@ final class PlayerController {
 
   /// Reloads the current server (the Svelte toast "Dismiss this toast to reload the video").
   func retry() {
+    AppLog.info(.player, "Loading the video again at \(logPosition)")
     if pendingSeek == nil, currentTime > 0 {
       pendingSeek = .exact(currentTime)
     }
@@ -1400,6 +1459,7 @@ final class PlayerController {
     }
     selectPreferredAudio()
     refreshSelectedAudio()
+    AppLog.info(.player, "Tracks: audio [\(audioTracks.map { $0.languageTag ?? $0.name }.joined(separator: ", "))], subtitles [\(embeddedSubtitleTracks.map { $0.languageTag ?? $0.name }.joined(separator: ", "))]")
     if userChoseSubtitle {
       applySubtitleChoice(subtitleChoice)
     } else {
@@ -1453,6 +1513,7 @@ final class PlayerController {
     guard let group = audioGroup, audioOptions.indices.contains(id), let item = player.currentItem else { return }
     item.select(audioOptions[id], in: group)
     selectedAudioTrack = id
+    AppLog.info(.player, "Audio track picked: \(audioTracks.first { $0.id == id }.map { "\($0.name) (\($0.languageTag ?? "?"))" } ?? "\(id)")")
     if let track = audioTracks.first(where: { $0.id == id }) {
       PlayerPreferences.setLastAudio(PlayerAudioMemory(name: track.name, language: track.languageTag), for: session.media.id)
     }
@@ -1462,6 +1523,7 @@ final class PlayerController {
   func selectSubtitle(_ choice: PlayerSubtitleChoice) {
     applySubtitleChoice(choice)
     userChoseSubtitle = true
+    AppLog.info(.player, "Subtitles picked: \(subtitleName(for: subtitleChoice) ?? "off")")
     PlayerPreferences.setLastSubtitle(subtitleName(for: subtitleChoice) ?? "OFF", for: session.media.id)
   }
 
@@ -1629,6 +1691,7 @@ final class PlayerController {
     }
     let track = PlayerExternalSubtitleTrack(id: nextExternalTrackID, name: uniqueName, cues: cues)
     externalSubtitleTracks.append(track)
+    AppLog.info(.player, "Subtitles added: \(uniqueName), \(cues.count) lines")
     if select {
       selectSubtitle(.external(track.id))
     } else {
@@ -1658,6 +1721,7 @@ final class PlayerController {
       let embedded = await PlayerChapterLoader.embeddedChapters(of: asset)
       guard let self, generation == self.episodeGeneration else { return }
       if !embedded.isEmpty {
+        AppLog.debug(.player, "\(embedded.count) chapters in the file")
         self.chapters = PlayerChapterLogic.sanitise(embedded, duration: self.safeDuration)
         return
       }
@@ -1682,6 +1746,7 @@ final class PlayerController {
     if found.isEmpty, generation == episodeGeneration, !isClosed {
       found = await PlayerIntroDB.chapters(media: media, episode: episode, duration: total)
     }
+    AppLog.debug(.player, "\(found.count) online chapters (intro, credits)")
     guard generation == episodeGeneration, !isClosed, !found.isEmpty, chapters.isEmpty else { return }
     chapters = PlayerChapterLogic.sanitise(found, duration: safeDuration)
   }
@@ -1702,6 +1767,7 @@ final class PlayerController {
   /// +85 s inside a long non-skippable chapter, 90 s near the start, the end near the end.
   func skip() {
     guard everReady else { return }
+    AppLog.info(.player, "Skip at \(logPosition)\(currentSkippable.map { " (\($0))" } ?? "")")
     let time = currentTime
     let total = safeDuration
     var target: Double
@@ -1759,6 +1825,7 @@ final class PlayerController {
   }
 
   private func stopForSleep() {
+    AppLog.info(.player, "Stopped by the sleep timer")
     onSleepTimer?()
     cancelHoldSpeed()
     dismissUpNext()
@@ -1863,6 +1930,7 @@ final class PlayerController {
     // The episode count of a TMDB show can be unknown: its list (LibraryStore) does not need it.
     guard media.episodes != nil || episodeAired || media.isMovie || media.source == .tmdb else { return }
     completed = true
+    AppLog.info(.player, "Episode \(session.episode.number) counts as watched at \(logPosition)")
     onAutocomplete?(media, session.episode)
   }
 
@@ -1921,6 +1989,7 @@ final class PlayerController {
     // spinner ("Paused") until begin().
     upNext = nil
     loadingEpisode = ref
+    AppLog.info(.player, "Changing to episode \(ref.number)")
     do {
       let next = try await loadEpisode(ref)
       loadingEpisode = nil
@@ -1933,7 +2002,10 @@ final class PlayerController {
       loadingEpisode = nil
       guard !isClosed else { return }
       // The app opened its own flow (extension picker): no error, stay paused until it delivers.
-      if error is PlayerEpisodeHandedOff { return }
+      if error is PlayerEpisodeHandedOff {
+        AppLog.info(.player, "Episode \(ref.number) not found the same way, searching the extensions")
+        return
+      }
       if !(error is CancellationError) {
         showNotice("Failed to load Episode \(ref.number)", error.localizedDescription, isError: true)
       }
@@ -2016,6 +2088,7 @@ final class PlayerController {
   /// Seeks only when the position differs by more than `seekThreshold`; never reported back as a local action.
   func applyRemoteState(paused: Bool, time: Double, seekThreshold: Double) {
     guard !isClosed, time.isFinite else { return }
+    AppLog.debug(.watchTogether, "Lobby position applied: \(paused ? "paused" : "playing") at \(Int(min(max(time, 0), 1_000_000))) s, here \(logPosition)")
     lastSyncedState = (paused: paused, time: floor(time))
     suppressSyncUntil = Date().addingTimeInterval(1)
     autoplayHandledByRemote = true
@@ -2072,6 +2145,7 @@ final class PlayerController {
   /// (Miniplayer.svelte, shown when the player page is left). Needs `onMinimize` (PlayerPresentation sets it).
   func minimize() {
     guard didStart, !isClosed, onMinimize != nil else { return }
+    AppLog.info(.player, "Player reduced")
     wantsMinimizeOnPiPStart = false
     isMinimized = true
     onMinimize?()
@@ -2111,6 +2185,7 @@ final class PlayerController {
   private func pictureInPictureDidStart() {
     pipStarting = false
     isPictureInPictureActive = true
+    AppLog.info(.player, "Picture in Picture started")
     if wantsMinimizeOnPiPStart {
       wantsMinimizeOnPiPStart = false
       isMinimized = true
@@ -2121,6 +2196,7 @@ final class PlayerController {
   /// PiP window closed. While the player UI is dismissed, the video comes back in the in-app miniplayer
   /// (PlayerPresentation shows it again once PiP is over) instead of closing the player.
   private func pictureInPictureDidStop() {
+    AppLog.info(.player, "Picture in Picture stopped")
     pipStarting = false
     isPictureInPictureActive = false
     restoringFromPiP = false
@@ -2338,6 +2414,7 @@ final class PlayerController {
   /// "External Player" (VLC / Infuse). Stream headers can't be forwarded.
   func openInExternalPlayer(_ app: PlayerExternalApp) {
     guard let server = session.currentServer, let url = app.url(for: server.url) else { return }
+    AppLog.info(.player, "Opening in \(app.name)")
     pause()
     Task { [weak self] in
       let opened = await UIApplication.shared.open(url, options: [:])

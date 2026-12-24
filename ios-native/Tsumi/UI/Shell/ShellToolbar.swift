@@ -42,7 +42,22 @@ struct ShellTabStack<Content: View>: View {
 struct ShellRouteDestination: View {
   let route: ShellRoute
 
+  private var name: String {
+    switch route {
+    case .catalogs: return "Catalogs"
+    case .library: return "My Lists"
+    case .downloads: return "Downloads"
+    case .soraResult(let result): return "Module page of \(result.title)"
+    }
+  }
+
   var body: some View {
+    content
+      .onAppear { AppLog.info(.navigation, "Screen: \(name)") }
+  }
+
+  @ViewBuilder
+  private var content: some View {
     switch route {
     case .catalogs:
       ShellCatalogsScreen()

@@ -33,6 +33,7 @@ enum W2GVoiceAudio {
     do {
       try session.setConfiguration(configuration, active: true)
     } catch {
+      AppLog.failure(.watchTogether, "Audio setup of the voice chat", error, level: .warning)
       // The links still work; audio may route differently.
     }
     session.unlockForConfiguration()

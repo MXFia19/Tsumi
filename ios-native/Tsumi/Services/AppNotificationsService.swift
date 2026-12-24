@@ -307,7 +307,13 @@ final class AppNotificationsService {
   }
 
   func requestAuthorization() async -> Bool {
-    let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+    var granted = false
+    do {
+      granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
+      AppLog.info(.app, "Notifications \(granted ? "allowed" : "refused in the iOS settings")")
+    } catch {
+      AppLog.failure(.app, "Asking to send notifications", error, level: .warning)
+    }
     authorizationGranted = granted
     return granted
   }
@@ -621,7 +627,12 @@ final class AppNotificationsService {
         content.attachments = [attachment]
       }
       let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-      try? await UNUserNotificationCenter.current().add(request)
+      do {
+        try await UNUserNotificationCenter.current().add(request)
+        AppLog.info(.app, "Notification sent: \(content.title), \(content.body)")
+      } catch {
+        AppLog.failure(.app, "Sending the notification of \(content.title)", error, level: .warning)
+      }
       self.deliveries[token] = nil
     }
   }
@@ -655,6 +666,7 @@ final class AppNotificationsService {
       try data.write(to: file)
       return try UNNotificationAttachment(identifier: identifier, url: file, options: nil)
     } catch {
+      AppLog.failure(.app, "Picture of a notification not saved", error, level: .warning)
       return nil
     }
   }
@@ -684,8 +696,10 @@ final class AppNotificationsService {
   }
 
   private nonisolated static func write(_ list: [MediaNotification], to url: URL) {
-    if let data = try? JSONEncoder().encode(list) {
-      try? data.write(to: url, options: .atomic)
+    do {
+      try JSONEncoder().encode(list).write(to: url, options: .atomic)
+    } catch {
+      AppLog.failure(.app, "Saving the notifications", error, level: .warning)
     }
   }
 }

@@ -92,6 +92,7 @@ final class ExtensionPickerModel {
     let media = self.media
     let enabled = manager.enabledExtensionsStarredFirst()
     hasEnabledExtensions = !enabled.isEmpty
+    AppLog.info(.extensions, "Searching \"\(title)\" on \(enabled.count) extension(s): \(enabled.map(\.key).joined(separator: ", "))")
     guard !title.isEmpty, !enabled.isEmpty else {
       loading = false
       return
@@ -156,6 +157,7 @@ final class ExtensionPickerModel {
       return
     }
     playingResultID = result.id
+    AppLog.info(.extensions, "Result picked: \"\(result.title)\" of \(result.extensionKey)")
     errorMessage = nil
     let media = self.media
     let episode = self.episode
@@ -299,6 +301,7 @@ final class PlaybackRequestCoordinator {
   /// Closes whatever is shown and stops the running resolution.
   func dismiss() {
     cancelRunningWork()
+    if presentation != nil { AppLog.info(.player, "Opening of the episode cancelled") }
     presentation = nil
   }
 
@@ -379,6 +382,7 @@ final class PlaybackRequestCoordinator {
   }
 
   private func openPicker(media: Media, episode: EpisodeRef, defaultFailed: Bool, failReason: String?, failTitle: String? = nil) {
+    AppLog.info(.extensions, "List of results opened\(failReason.map { " (\($0))" } ?? "")")
     let model = ExtensionPickerModel(media: media, episode: episode, defaultFailed: defaultFailed, failReason: failReason, failTitle: failTitle ?? "Default extension failed")
     model.onPlayback = { [weak self, weak model] playback in
       guard let self, let model, self.activePicker === model, self.presentation != nil else { return }
@@ -390,6 +394,7 @@ final class PlaybackRequestCoordinator {
 
   /// Server picked in the selector opened by the default flow (ServerSelectorModal onSelect).
   func chooseServer(_ choice: PlaybackServerChoice, index: Int) {
+    AppLog.info(.player, "Server \(index + 1) picked in the list")
     deliver(choice.playback(selecting: index), source: serverChoiceSources[choice.id])
   }
 

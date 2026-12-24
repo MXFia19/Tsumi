@@ -371,12 +371,17 @@ enum PlayerAudioSession {
       try session.setCategory(.playback, mode: .moviePlayback, options: [])
       try session.setActive(true)
     } catch {
+      AppLog.failure(.player, "Audio session not activated", error, level: .warning)
       // Playback still works with the default session, only background audio is affected.
     }
   }
 
   static func deactivate() {
     if W2GVoiceAudio.isActive { return }
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    do {
+      try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    } catch {
+      AppLog.failure(.player, "Audio session not released", error, level: .debug)
+    }
   }
 }

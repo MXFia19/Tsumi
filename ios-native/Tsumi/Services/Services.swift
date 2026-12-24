@@ -218,6 +218,7 @@ final class Services {
 
   /// Settings "Clear Cache" (cache.resetCaches): API caches and the media store. The library is not a cache.
   func clearCaches() async {
+    AppLog.info(.app, "Clearing the caches")
     await DiskCache.shared.clear()
     store.clear()
     await lists.refresh()

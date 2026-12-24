@@ -223,7 +223,13 @@ final class TraktService {
     var user: String
   }
 
-  private(set) var state: State = .unavailable
+  private(set) var state: State = .unavailable {
+    didSet {
+      // The case only: some carry a code or a name.
+      let name = String(describing: state).prefix(while: \.isLetter)
+      if name != String(describing: oldValue).prefix(while: \.isLetter) { AppLog.info(.accounts, "Trakt: \(name)") }
+    }
+  }
   private(set) var userName = ""
   private(set) var lastError: String?
 

@@ -125,6 +125,7 @@ enum ExtensionLoader {
         )
       } catch {
         if error is CancellationError || Task.isCancelled { throw CancellationError() }
+        AppLog.failure(.extensions, "Script \(candidate.absoluteString) (address \(index + 1) of \(candidates.count))", error, level: .warning)
         lastError = error
       }
     }
@@ -191,6 +192,19 @@ enum ExtensionCalls {
 
   /// searchResults(title) — Stremio addons, Seanime extensions and Nuvio repositories also get the media (searchArgs).
   static func searchResults(_ ext: LoadedExtension, title: String, media: Media?) async throws -> [ExtensionSearchItem] {
+    let started = Date()
+    do {
+      let items = try await runSearchResults(ext, title: title, media: media)
+      let message = "\(ext.key): \(items.count) results for \"\(title)\" in \(AppLog.elapsed(since: started))"
+      if items.isEmpty { AppLog.warning(.extensions, message) } else { AppLog.info(.extensions, message) }
+      return items
+    } catch {
+      AppLog.failure(.extensions, "\(ext.key): search of \"\(title)\" stopped after \(AppLog.elapsed(since: started))", error, level: .warning)
+      throw error
+    }
+  }
+
+  private static func runSearchResults(_ ext: LoadedExtension, title: String, media: Media?) async throws -> [ExtensionSearchItem] {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.searchResults(title: title, media: media)
@@ -206,6 +220,19 @@ enum ExtensionCalls {
 
   /// extractEpisodes(href)
   static func extractEpisodes(_ ext: LoadedExtension, href: String) async throws -> [ExtensionEpisode] {
+    let started = Date()
+    do {
+      let episodes = try await runExtractEpisodes(ext, href: href)
+      let message = "\(ext.key): \(episodes.count) episodes listed in \(AppLog.elapsed(since: started))"
+      if episodes.isEmpty { AppLog.warning(.extensions, message) } else { AppLog.info(.extensions, message) }
+      return episodes
+    } catch {
+      AppLog.failure(.extensions, "\(ext.key): episode list stopped after \(AppLog.elapsed(since: started))", error, level: .warning)
+      throw error
+    }
+  }
+
+  private static func runExtractEpisodes(_ ext: LoadedExtension, href: String) async throws -> [ExtensionEpisode] {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.extractEpisodes(href: href)
@@ -221,6 +248,18 @@ enum ExtensionCalls {
 
   /// extractStreamUrl(href): the raw answer, to be read by ExtensionStreamParser.
   static func extractStream(_ ext: LoadedExtension, href: String) async throws -> Any? {
+    let started = Date()
+    do {
+      let raw = try await runExtractStream(ext, href: href)
+      AppLog.info(.extensions, "\(ext.key): link of the episode answered in \(AppLog.elapsed(since: started))")
+      return raw
+    } catch {
+      AppLog.failure(.extensions, "\(ext.key): link of the episode stopped after \(AppLog.elapsed(since: started))", error, level: .warning)
+      throw error
+    }
+  }
+
+  private static func runExtractStream(_ ext: LoadedExtension, href: String) async throws -> Any? {
     switch ext.backend {
     case .stremio(let addon):
       return try await addon.extractStreamUrl(href: href)

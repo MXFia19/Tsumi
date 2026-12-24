@@ -6,7 +6,7 @@ import UIKit
 /// The log as a file, with the app and device it comes from.
 enum ShellLogFile {
   static func text() async -> String {
-    let header = await MainActor.run { "Tsumi \(ShellAppInfo.versionLine), \(AppLogSession.model)\n\n" }
+    let header = await MainActor.run { "Tsumi \(ShellAppInfo.versionLine), \(AppLogSession.model)\n\(AppLogSession.deviceState)\n\n" }
     return header + (await AppLog.store.text())
   }
 
@@ -49,6 +49,8 @@ struct ShellLogsView: View {
   @State private var lines: [AppLogLine] = []
   @State private var loaded = false
   @State private var problemsOnly = false
+  /// nil: every category.
+  @State private var category: String?
   @State private var search = ""
   @State private var confirmReset = false
 
@@ -56,8 +58,13 @@ struct ShellLogsView: View {
     let query = search.trimmingCharacters(in: .whitespaces)
     return lines.filter { line in
       if problemsOnly && line.level != .error && line.level != .warning { return false }
+      if let category, line.category != category { return false }
       return query.isEmpty || line.message.localizedCaseInsensitiveContains(query) || line.category.localizedCaseInsensitiveContains(query)
     }
+  }
+
+  private var categories: [String] {
+    Set(lines.map(\.category)).sorted()
   }
 
   var body: some View {
@@ -69,8 +76,14 @@ struct ShellLogsView: View {
           Text("Problems").tag(true)
         }
         .pickerStyle(.segmented)
+        Picker("Category", selection: $category) {
+          Text("All").tag(String?.none)
+          ForEach(categories, id: \.self) { name in
+            Text(name).tag(String?.some(name))
+          }
+        }
       } footer: {
-        Text("The logs stay on this device until you share them. Links are shortened, and passwords, tokens and keys are hidden. Titles and the names of your extensions are readable.")
+        Text("The logs stay on this device until you share them. Links are shortened, and passwords, tokens and keys are hidden. Titles, your searches and the names of your extensions are readable.")
       }
       Section {
         if loaded && shown.isEmpty {
@@ -110,6 +123,7 @@ struct ShellLogsView: View {
       Button("Confirm Reset", role: .destructive) {
         Task { @MainActor in
           await AppLog.store.clear()
+          category = nil
           await load()
         }
       }

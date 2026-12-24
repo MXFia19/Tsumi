@@ -317,6 +317,7 @@ final class WatchTogetherClient {
 
   /// Leave button (Lobby.svelte cleanup → W2GClient.destroy).
   func leave() {
+    if isInLobby { AppLog.info(.watchTogether, "Leaving the lobby") }
     // v2.4: out of voice first (its `voice` goes out while the links are still open).
     voiceEngineStorage?.leave(playerOpen: isPlayerOpen())
     advanceTask?.cancel()
@@ -722,6 +723,7 @@ final class WatchTogetherClient {
   /// The lobby media changes: the host's last `player` event was about the previous one.
   private func setSharedMedia(_ shared: W2GSharedMedia?) {
     if !W2GSync.sameMediaKey(shared?.key ?? "", sharedMedia?.key ?? "") { lastHostPlayer = nil }
+    if let shared { AppLog.info(.watchTogether, "Lobby media: \(shared.media?.title.display() ?? shared.key) episode \(shared.episode.number)") }
     sharedMedia = shared
   }
 
@@ -758,6 +760,7 @@ final class WatchTogetherClient {
     }
 
     player = W2GPlayerState(paused: paused, time: time)
+    AppLog.debug(.watchTogether, "Sent to the lobby: \(kind) at \(Int(min(max(time, 0), 1_000_000))) s")
     broadcast(type: "player", payload: playerPayload(time: time, paused: paused, action: kind, rate: W2GSync.normalizeRate(rate)))
     if let text = W2GSync.describeAction(name: "You", action: kind, time: time, delta: delta) {
       system(text)
@@ -1456,6 +1459,7 @@ final class WatchTogetherClient {
     if sentAction == nil && action == .seek && abs(time - reference) < W2GSync.inSyncSeconds { action = .sync }
     let rate = W2GSync.normalizeRate(payload["rate"]?.doubleValue)
 
+    if action != .sync { AppLog.debug(.watchTogether, "Received from the lobby: \(action) at \(Int(time.isFinite ? min(max(time, 0), 1_000_000) : 0)) s") }
     player = W2GPlayerState(paused: paused, time: time)
     if let hostKey, senderKey == hostKey {
       lastHostPlayer = W2GHostPlayer(time: time, paused: paused, rate: rate, at: now)

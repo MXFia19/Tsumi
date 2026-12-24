@@ -643,6 +643,7 @@ final class PlaybackSyncSession {
     guard PlaybackPositionNote.needsWrite(last: item.written, next: position) else { return }
     item.written = position
     item.writtenAt = Date()
+    AppLog.debug(.library, "Playback position of \(item.media.title.display()) episode \(item.episode.number) saved for the other devices")
     await service.saveNotePosition(item.media, position)
   }
 
@@ -666,6 +667,7 @@ final class PlaybackSyncSession {
     channel.state = action
     guard previous != .stop else { return }
     let percent = progress ?? (item.duration > 0 ? item.time / item.duration * 100 : 0)
+    AppLog.debug(.library, "Scrobble \(action.action) of \(item.media.title.display()) episode \(item.episode.number) at \(Int(percent.isFinite ? percent : 0)) %")
     await channel.send(action.action, percent)
   }
 

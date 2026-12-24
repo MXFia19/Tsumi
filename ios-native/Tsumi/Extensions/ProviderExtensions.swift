@@ -655,6 +655,7 @@ final class SeanimeExtension: @unchecked Sendable {
             let value = try await self.call("search", input.object, allowsLocalNetwork: allowsLocalNetwork)
             return (index, .success(ProviderJSON(value)))
           } catch {
+            AppLog.failure(.extensions, "\"\(query)\" not searched by a Seanime extension", error, level: .warning)
             return (index, .failure(error))
           }
         }
@@ -688,6 +689,7 @@ final class SeanimeExtension: @unchecked Sendable {
             let server = try await self.call("server", ["episode": episode.object, "server": name], allowsLocalNetwork: allowsLocalNetwork)
             return (index, ProviderJSON(server), nil)
           } catch {
+            AppLog.failure(.extensions, "Server \(name) of a Seanime extension", error, level: .warning)
             return (index, ProviderJSON(nil), error.localizedDescription)
           }
         }
@@ -920,8 +922,10 @@ final class NuvioRepository: @unchecked Sendable {
       if let error = answer?["error"] as? String { await collector.fail("\(scraper.name): \(error)") }
       let streams = answer?["streams"] as? [Any] ?? []
       let playable = NuvioSupport.streams([(scraper: scraper, streams: streams)]) { _ in nil }.streams.count
+      AppLog.info(.extensions, "Provider \(scraper.name): \(streams.count) links, \(playable) playable\((answer?["error"] as? String).map { ", error: \($0)" } ?? "")")
       await collector.add(index: index, scraper: scraper, streams: ProviderJSON(streams), playable: playable)
     } catch {
+      AppLog.failure(.extensions, "Provider \(scraper.name)", error, level: .warning)
       if !Task.isCancelled { await collector.fail("\(scraper.name): \(error.localizedDescription)") }
     }
   }

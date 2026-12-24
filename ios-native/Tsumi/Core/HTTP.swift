@@ -42,7 +42,13 @@ enum HTTP {
   ) async throws -> (Data, HTTPURLResponse) {
     // Downloaded files (offline subtitles of the downloads): read from disk.
     if url.isFileURL {
-      let data = try Data(contentsOf: url)
+      let data: Data
+      do {
+        data = try Data(contentsOf: url)
+      } catch {
+        AppLog.failure(.network, "Reading the file \(url.lastPathComponent)", error)
+        throw error
+      }
       guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { throw HTTPError.invalidResponse }
       return (data, response)
     }
@@ -50,15 +56,19 @@ enum HTTP {
     request.httpMethod = method
     for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
     request.httpBody = body
+    let started = Date()
     let (data, response): (Data, URLResponse)
     do {
       (data, response) = try await session.data(for: request)
     } catch {
-      AppLog.failure(.network, "\(method) \(url.absoluteString)", error)
+      AppLog.failure(.network, "\(method) \(url.absoluteString), after \(AppLog.elapsed(since: started))", error)
       throw error
     }
     guard let http = response as? HTTPURLResponse else { throw HTTPError.invalidResponse }
-    if http.statusCode >= 400 { AppLog.warning(.network, "\(method) \(url.absoluteString): HTTP \(http.statusCode)") }
+    // ani.zip answers 404 for every title it doesn't know: nothing is wrong.
+    let isUnknownTitle = http.statusCode == 404 && url.host()?.hasSuffix("ani.zip") == true
+    let summary = "\(method) \(url.absoluteString): HTTP \(http.statusCode), \(AppLog.bytes(data.count)), \(AppLog.elapsed(since: started))"
+    if http.statusCode >= 400 && !isUnknownTitle { AppLog.warning(.network, summary) } else { AppLog.debug(.network, summary) }
     if !allowErrorStatus, !(200..<300).contains(http.statusCode) { throw HTTPError.status(http.statusCode, url) }
     return (data, http)
   }

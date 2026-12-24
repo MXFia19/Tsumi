@@ -207,6 +207,7 @@ final class MyAnimeListService: @unchecked Sendable {
     do {
       (data, response) = try await HTTP.data(Self.tokenURL, method: "POST", headers: ["Content-Type": "application/x-www-form-urlencoded"], body: ServiceJSON.formBody(form), allowErrorStatus: true)
     } catch {
+      AppLog.failure(.accounts, "MyAnimeList session not renewed, tried again later", error, level: .warning)
       // Offline, timeout...: the old token is kept and the refresh tried again later.
       deferRefresh(profile.token)
       return nil

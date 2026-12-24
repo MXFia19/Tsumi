@@ -82,9 +82,11 @@ final class DownloadLocalServer: @unchecked Sendable {
           self.listenerWasReady = true
           self.port = listener.port?.rawValue
           if let port = self.port { self.lastPort = port }
+          AppLog.debug(.downloads, "Local server of the downloaded HLS videos ready")
           self.finishWaiters(self.port)
         case .failed, .cancelled:
           let wasReady = self.listenerWasReady
+          if case .failed(let error) = state { AppLog.failure(.downloads, "Local server of the downloaded HLS videos stopped", error, level: .warning) }
           listener.cancel()
           self.listener = nil
           self.port = nil
@@ -113,6 +115,7 @@ final class DownloadLocalServer: @unchecked Sendable {
       listener.start(queue: queue)
     } catch {
       listener = nil
+      AppLog.failure(.downloads, "Local server of the downloaded HLS videos not started", error)
       if requested != nil {
         startListener()
         return

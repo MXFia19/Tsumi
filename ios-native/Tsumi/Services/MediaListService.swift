@@ -252,6 +252,7 @@ final class MediaListService {
         guard AccountStore.shared.current?.id == account.id else { return }
         if saveCounter != saves { continue }
         let fresh = UserLists(service: account.viewer.service, userId: account.viewer.id, items: Self.sort(items, by: "UPDATED_TIME_DESC"), fetchedAt: Date())
+        AppLog.info(.library, "\(account.viewer.service.rawValue) lists loaded: \(items.count) titles")
         apply(fresh)
         lastError = nil
         if let key = cacheKey {
@@ -259,6 +260,7 @@ final class MediaListService {
         }
         return
       } catch {
+        AppLog.failure(.library, "Loading the \(account.viewer.service.rawValue) lists", error)
         lastError = error.localizedDescription
         return
       }
@@ -400,6 +402,7 @@ final class MediaListService {
     guard let account = AccountStore.shared.current else { return false }
     let current = MediaStore.shared.media(media.id) ?? media
     guard entry(for: current) != nil else { return false }
+    AppLog.info(.library, "Removing \(current.title.display()) from the \(account.viewer.service.rawValue) list")
     let description = "\(AniListService.shared.title(current)) has been deleted from your list."
     var success = false
     do {
@@ -530,6 +533,7 @@ final class MediaListService {
 
   /// Helper.entry for the current account; updates the store and the local lists (only after a successful save).
   private func performSave(_ media: Media, input: ListEntryInput, account: AccountProfile) async -> Bool {
+    AppLog.info(.library, "Saving \(media.title.display()) on \(account.viewer.service.rawValue): \(input.status.rawValue), episode \(input.progress)")
     do {
       if account.isAniList {
         let saved = try await AniListService.shared.saveEntry(input)

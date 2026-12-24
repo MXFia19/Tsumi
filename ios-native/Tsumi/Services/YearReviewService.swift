@@ -184,6 +184,7 @@ enum YearReviewAPI {
       do {
         reply = try await HTTP.data(AniListService.endpoint, method: "POST", headers: headers, body: body, timeout: 60, allowErrorStatus: true)
       } catch {
+        AppLog.failure(.library, "Year review: AniList request failed", error, level: .warning)
         if Task.isCancelled { throw CancellationError() }
         failures += 1
         if failures > 3 { throw ServiceError.api("Could not reach AniList. Check your connection and try again.") }
@@ -351,6 +352,7 @@ actor YearReviewEntriesStore {
         await DiskCache.shared.set(key, fresh, ttl: 400 * 24 * 60 * 60)
         return fresh
       } catch {
+        AppLog.failure(.library, "Year review: list entries not updated", error, level: .warning)
         if let cached, cached.version == YearReviewAPI.version { return cached }
         throw error
       }
@@ -389,6 +391,7 @@ enum YearReviewLoader {
       await DiskCache.shared.set(cacheKey, fresh, ttl: 400 * 24 * 60 * 60)
       return (fresh, false)
     } catch {
+      AppLog.failure(.library, "Year review \(year) not updated", error, level: .warning)
       // Offline / AniList down: the last cached data of the year is better than nothing.
       if let dataset, !(error is CancellationError), !Task.isCancelled { return (dataset, true) }
       throw error
@@ -593,6 +596,7 @@ final class YearReviewModel {
         self.phase = .loaded
         self.prepareShareImage()
       } catch {
+        AppLog.failure(.library, "Year review failed", error, level: .warning)
         guard let self, self.generation == current, !Task.isCancelled, !(error is CancellationError) else { return }
         self.phase = .failed(error.localizedDescription)
       }

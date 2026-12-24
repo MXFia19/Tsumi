@@ -220,6 +220,7 @@ final class ExtensionFetchSession: NSObject, URLSessionDataDelegate, @unchecked 
     let completion: Completion
     var data = Data()
     var failure: Error?
+    let started = Date()
 
     init(limit: Int, follow: Bool, allowRedirect: @escaping (URL) -> Bool, completion: @escaping Completion) {
       self.limit = limit
@@ -309,6 +310,7 @@ final class ExtensionFetchSession: NSObject, URLSessionDataDelegate, @unchecked 
       return
     }
     if let url = request.url, !handler.allowRedirect(url) {
+      AppLog.warning(.extensions, "Redirect to \(url.absoluteString) refused (local network)")
       handler.failure = ExtensionFailure(ExtensionNetworkPolicy.blockedMessage)
       completionHandler(nil)
       task.cancel()
@@ -324,9 +326,11 @@ final class ExtensionFetchSession: NSObject, URLSessionDataDelegate, @unchecked 
     guard let handler else { return }
     let link = task.originalRequest?.url?.absoluteString ?? "?"
     if let failure = handler.failure ?? error {
-      AppLog.failure(.extensions, "Request to \(link)", failure)
-    } else if let status = (task.response as? HTTPURLResponse)?.statusCode, status >= 400 {
-      AppLog.warning(.extensions, "Request to \(link): HTTP \(status)")
+      AppLog.failure(.extensions, "Request to \(link), after \(AppLog.elapsed(since: handler.started))", failure)
+    } else {
+      let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+      let summary = "Request to \(link): HTTP \(status), \(AppLog.bytes(handler.data.count)), \(AppLog.elapsed(since: handler.started))"
+      if status >= 400 { AppLog.warning(.extensions, summary) } else { AppLog.debug(.extensions, summary) }
     }
     if let failure = handler.failure {
       handler.completion(.failure(failure))

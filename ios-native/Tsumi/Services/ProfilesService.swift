@@ -150,6 +150,7 @@ final class ProfilesService {
   }
 
   private func runLogin(_ url: URL, title: String, malState: String?) async -> Bool {
+    AppLog.info(.accounts, "\(title) sign-in started")
     lastError = nil
     if let override = authenticateOverride {
       isLoggingIn = true
@@ -168,7 +169,11 @@ final class ProfilesService {
       }
     }
     // Closing the sheet (Cancel / swipe down) ends the login without a toast.
-    guard let callback = await runWebLogin(url, title: title, malState: malState) else { return false }
+    guard let callback = await runWebLogin(url, title: title, malState: malState) else {
+      AppLog.info(.accounts, "\(title) sign-in page closed before the end")
+      return false
+    }
+    AppLog.info(.accounts, "\(title) sign-in page answered")
     isLoggingIn = true
     defer { isLoggingIn = false }
     return await handleCallback(callback)
@@ -310,6 +315,7 @@ final class ProfilesService {
       let result = try await AniListService.shared.viewer(token: token)
       let profile = AccountProfile(viewer: result.viewer, token: token, customLists: result.customLists, expiresAt: SessionToken.expiry(of: token))
       swapProfiles(profile, newProfile: true)
+      AppLog.info(.accounts, "Signed in to AniList")
       return true
     } catch {
       lastError = error.localizedDescription
@@ -321,6 +327,7 @@ final class ProfilesService {
   /// settings.js handleMalToken.
   private func handleMALCode(_ code: String, state: String) async -> Bool {
     guard !code.isEmpty, !state.isEmpty, let verifier = pendingMALStates.removeValue(forKey: state) else {
+      AppLog.warning(.accounts, "MyAnimeList sign-in answer without a sign-in started here")
       ServiceMessages.shared.post(.error, "Failed to sign in with MyAnimeList. Please try again.")
       return false
     }
@@ -329,6 +336,7 @@ final class ProfilesService {
       let viewer = try await MyAnimeListService.shared.viewer(token: tokens.accessToken)
       let profile = AccountProfile(viewer: viewer, token: tokens.accessToken, refreshToken: tokens.refreshToken, refreshAt: Date().addingTimeInterval(14 * 24 * 3600), reauth: false)
       swapProfiles(profile, newProfile: true)
+      AppLog.info(.accounts, "Signed in to MyAnimeList")
       return true
     } catch {
       lastError = error.localizedDescription
@@ -342,6 +350,7 @@ final class ProfilesService {
   /// Sign Out of the current profile (swapProfiles(null)): the first other profile becomes current.
   func logout() {
     let signedOut = current
+    AppLog.info(.accounts, "Signing out of \(signedOut?.viewer.service.rawValue ?? "no account")")
     swapProfiles(nil, newProfile: false)
     // Its offline progress can no longer be sent.
     if let signedOut { DownloadProgressQueue.shared.dropAccount(signedOut.id) }
@@ -349,11 +358,13 @@ final class ProfilesService {
 
   /// Switch to another profile; the current one moves to the other profiles.
   func switchTo(_ profile: AccountProfile) {
+    AppLog.info(.accounts, "Switching to a \(profile.viewer.service.rawValue) profile")
     swapProfiles(profile, newProfile: false)
   }
 
   /// Logout button of an "other" profile (dropProfile).
   func drop(_ profile: AccountProfile) {
+    AppLog.info(.accounts, "Removing a \(profile.viewer.service.rawValue) profile")
     AccountStore.shared.mutate { value in
       value.others.removeAll { $0.id == profile.id }
       value.sync.removeAll { $0 == profile.viewer.id }
@@ -364,6 +375,7 @@ final class ProfilesService {
 
   /// "Sync List Entries" switch of an other profile.
   func toggleSync(_ profile: AccountProfile) {
+    AppLog.info(.accounts, "List sync of a \(profile.viewer.service.rawValue) profile turned \(isSynced(profile) ? "off" : "on")")
     AccountStore.shared.mutate { value in
       if value.sync.contains(profile.viewer.id) {
         value.sync.removeAll { $0 == profile.viewer.id }

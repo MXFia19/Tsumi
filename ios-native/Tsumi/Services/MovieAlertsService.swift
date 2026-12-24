@@ -314,6 +314,7 @@ final class MovieAlertsService {
   /// written before the alert is saved as announced. Its own identity (media key + release kind) keeps it apart
   /// from every other notification.
   private func post(_ entry: MovieAlertEntry, kind: MovieRelease.Kind, message: String, now: Date) {
+    AppLog.info(.library, "Movie release alert: \(message)")
     let notification = MediaNotification(
       mediaId: entry.tmdbId,
       mediaKey: entry.mediaKey,

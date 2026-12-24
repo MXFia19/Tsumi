@@ -498,6 +498,7 @@ final class AppSettings: @unchecked Sendable {
           if newValue.w2gTurnCredential != stored.w2gTurnCredential {
             credentialInKeychain = W2GTurnCredentialStore.save(newValue.w2gTurnCredential)
           }
+          Self.logChanges(from: stored, to: newValue)
           stored = newValue
           Self.save(newValue, credentialInKeychain: credentialInKeychain)
         }
@@ -509,8 +510,10 @@ final class AppSettings: @unchecked Sendable {
     var initial = SettingsValues()
     var storedKeys = Set<String>()
     if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
-      if let stored = try? JSONDecoder().decode(SettingsValues.self, from: data) {
-        initial = stored
+      do {
+        initial = try JSONDecoder().decode(SettingsValues.self, from: data)
+      } catch {
+        AppLog.failure(.settings, "The saved settings are unreadable, the default ones are used", error)
       }
       if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
         storedKeys = Set(object.keys)
@@ -568,11 +571,30 @@ final class AppSettings: @unchecked Sendable {
   }
 
   /// Writes the blob, without the TURN credential once it is in the Keychain.
+  /// "playerSkip: false → true". The name and the relay login of Watch Together stay out of the log, lists are only
+  /// named, and the volume changes all the time.
+  private static func logChanges(from old: SettingsValues, to new: SettingsValues) {
+    var before = old
+    before.volume = new.volume
+    guard before != new else { return }
+    let changes = zip(Mirror(reflecting: before).children, Mirror(reflecting: new).children).compactMap { left, right -> String? in
+      guard let name = right.label else { return nil }
+      let from = String(describing: left.value)
+      let to = String(describing: right.value)
+      if from == to { return nil }
+      if name.hasPrefix("w2gTurn") || name == "w2gDisplayName" || max(from.count, to.count) > 80 { return name }
+      return "\(name): \(from) → \(to)"
+    }
+    if !changes.isEmpty { AppLog.info(.settings, "Changed: \(changes.joined(separator: ", "))") }
+  }
+
   private static func save(_ values: SettingsValues, credentialInKeychain: Bool) {
     var persisted = values
     if credentialInKeychain { persisted.w2gTurnCredential = "" }
-    if let data = try? JSONEncoder().encode(persisted) {
-      UserDefaults.standard.set(data, forKey: Self.storageKey)
+    do {
+      UserDefaults.standard.set(try JSONEncoder().encode(persisted), forKey: Self.storageKey)
+    } catch {
+      AppLog.failure(.settings, "Saving the settings", error)
     }
   }
 }

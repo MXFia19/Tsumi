@@ -87,7 +87,13 @@ final class MDBListService {
     }
   }
 
-  private(set) var state: State = .disconnected
+  private(set) var state: State = .disconnected {
+    didSet {
+      // The case only: some carry a code or a name.
+      let name = String(describing: state).prefix(while: \.isLetter)
+      if name != String(describing: oldValue).prefix(while: \.isLetter) { AppLog.info(.accounts, "MDBList: \(name)") }
+    }
+  }
   private(set) var userName = ""
   private(set) var lastError: String?
 

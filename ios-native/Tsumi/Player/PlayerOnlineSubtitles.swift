@@ -102,12 +102,14 @@ actor OnlineSubtitlesService {
     for query in queries {
       do {
         let list = try await Self.fetch(query)
+        AppLog.info(.player, "Online subtitles: \(list.count) found for \(query.type) \(query.tmdb)\(query.season.map { " S\($0)E\(query.episode ?? 0)" } ?? "")")
         answered = true
         if !list.isEmpty {
           searches[key] = (Date(), list)
           return list
         }
       } catch {
+        AppLog.failure(.player, "Online subtitles search failed", error, level: .warning)
         lastError = error
       }
     }
@@ -357,6 +359,7 @@ extension PlayerController {
         try await self.addOnlineSubtitle(pick, select: false)
         self.showNotice("Online Subtitles", pick.trackName)
       } catch {
+        AppLog.failure(.player, "Automatic online subtitles", error, level: .warning)
         // Quiet: the source simply stays without subtitles.
       }
     }
@@ -534,6 +537,7 @@ struct PlayerOnlineSubtitlesSheet: View {
       expanded = Set(groups.prefix(1).map(\.language))
       phase = .ready
     } catch {
+      AppLog.failure(.player, "Online subtitles list", error, level: .warning)
       phase = .failed(OnlineSubtitlesService.message(for: error))
     }
   }
@@ -548,6 +552,7 @@ struct PlayerOnlineSubtitlesSheet: View {
       busy = nil
       dismiss()
     } catch {
+      AppLog.failure(.player, "Adding the online subtitle \(item.trackName)", error, level: .warning)
       failure = OnlineSubtitlesService.message(for: error)
       busy = nil
     }

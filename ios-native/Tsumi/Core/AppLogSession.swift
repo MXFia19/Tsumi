@@ -1,6 +1,7 @@
 import Foundation
 import MetricKit
 import UIKit
+import os
 
 /// Start, end and crashes of the app in the log. A crash leaves no time to write anything: the next launch reports that
 /// the app closed while it was on screen, and iOS gives its crash report (MetricKit), usually at that launch too.
@@ -14,13 +15,20 @@ enum AppLogSession {
     guard !started else { return }
     started = true
     AppLog.info(.app, "Tsumi started: \(ShellAppInfo.versionLine), \(model)")
+    AppLog.info(.app, "Device: \(deviceState)")
     if UserDefaults.standard.bool(forKey: onScreenKey) {
       UserDefaults.standard.set(false, forKey: onScreenKey)
       AppLog.warning(.crash, "The app closed while it was on screen last time: a crash, a lack of memory, or closed by the user or the system")
     }
     MXMetricManager.shared.add(reports)
     NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-      AppLog.warning(.app, "iOS reports low memory")
+      AppLog.warning(.app, "iOS reports low memory, \(AppLog.bytes(Int(os_proc_available_memory()))) left for the app")
+    }
+    NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in
+      AppLog.info(.app, "Device temperature: \(AppLogSession.thermalState)")
+    }
+    NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+      AppLog.info(.app, "Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
     }
     NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
       UserDefaults.standard.set(false, forKey: "tsumi.log.onScreen")
@@ -32,6 +40,31 @@ enum AppLogSession {
     guard UserDefaults.standard.bool(forKey: onScreenKey) != value else { return }
     UserDefaults.standard.set(value, forKey: onScreenKey)
     AppLog.info(.app, value ? "App on screen" : "App in the background")
+  }
+
+  /// What often explains a failure: storage, memory, connection, temperature, power.
+  static var deviceState: String {
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    let storage = free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "unknown"
+    return [
+      "\(storage) of storage free",
+      "\(AppLog.bytes(Int(os_proc_available_memory()))) of memory left for the app",
+      "connection \(ServiceNetworkMonitor.shared.connection)",
+      "temperature \(thermalState)",
+      "Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")",
+      "language \(Locale.current.identifier)"
+    ].joined(separator: ", ")
+  }
+
+  nonisolated static var thermalState: String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return "normal"
+    case .fair: return "warm"
+    case .serious: return "hot"
+    case .critical: return "critical"
+    @unknown default: return "unknown"
+    }
   }
 
   /// "iPhone12,1"

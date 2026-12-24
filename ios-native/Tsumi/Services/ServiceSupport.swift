@@ -622,6 +622,10 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
   @ObservationIgnored private let monitor = NWPathMonitor()
   @ObservationIgnored private let online = ServiceLocked<Bool>(true)
   @ObservationIgnored private let anilistDown = ServiceLocked<Bool>(false)
+  @ObservationIgnored private let connectionLabel = ServiceLocked<String>("not known yet")
+
+  /// "Wi-Fi", "cellular, limited data"... for the log.
+  var connection: String { connectionLabel.get() }
 
   var isOnline: Bool {
     access(keyPath: \.isOnline)
@@ -636,9 +640,35 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
 
   private init() {
     monitor.pathUpdateHandler = { [weak self] path in
+      self?.noteConnection(path)
       self?.setOnline(path.status == .satisfied)
     }
     monitor.start(queue: DispatchQueue(label: "org.tsumi.services.network"))
+  }
+
+  private func noteConnection(_ path: NWPath) {
+    var label = "none"
+    if path.status == .satisfied {
+      if path.usesInterfaceType(.wifi) {
+        label = "Wi-Fi"
+      } else if path.usesInterfaceType(.cellular) {
+        label = "cellular"
+      } else if path.usesInterfaceType(.wiredEthernet) {
+        label = "Ethernet"
+      } else {
+        label = "other"
+      }
+      // iOS lists a VPN next to the interface it runs on.
+      if path.availableInterfaces.contains(where: { $0.name.hasPrefix("utun") || $0.name.hasPrefix("ipsec") }) { label += ", VPN" }
+      if path.isExpensive { label += ", metered" }
+      if path.isConstrained { label += ", Low Data Mode" }
+    }
+    let changed = connectionLabel.update { current -> Bool in
+      guard current != label else { return false }
+      current = label
+      return true
+    }
+    if changed { AppLog.info(.network, "Connection: \(label)") }
   }
 
   private func setOnline(_ value: Bool) {
@@ -649,7 +679,10 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
   @discardableResult
   func setAniListDown(_ value: Bool) -> Bool {
     let changed = Self.change(anilistDown, to: value)
-    if changed { notifyChange(\.isAniListDown) }
+    if changed {
+      AppLog.warning(.network, value ? "AniList is down" : "AniList works again")
+      notifyChange(\.isAniListDown)
+    }
     return changed
   }
 

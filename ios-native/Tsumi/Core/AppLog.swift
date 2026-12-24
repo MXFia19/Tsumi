@@ -14,6 +14,9 @@ enum AppLog {
 
   enum Category: String, Sendable {
     case app = "App"
+    /// Screens opened, tabs, links.
+    case navigation = "Navigation"
+    case settings = "Settings"
     case crash = "Crash"
     case network = "Network"
     /// Toasts shown to the user (or hidden by the Toast Levels setting).
@@ -46,6 +49,17 @@ enum AppLog {
     if error is CancellationError { return true }
     let nsError = error as NSError
     return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+  }
+
+  /// "1.24 s" since `date`.
+  static func elapsed(since date: Date) -> String {
+    String(format: "%.2f s", max(Date().timeIntervalSince(date), 0))
+  }
+
+  static func bytes(_ count: Int) -> String {
+    if count < 1000 { return "\(count) B" }
+    if count < 1_000_000 { return "\(count / 1000) KB" }
+    return String(format: "%.1f MB", Double(count) / 1_000_000)
   }
 
   static func describe(_ error: Error) -> String {
@@ -136,7 +150,7 @@ struct AppLogLine: Identifiable, Hashable, Sendable {
   var message: String
 }
 
-/// tsumi.log and, once it is full, tsumi-previous.log: 2 MB at most in all.
+/// tsumi.log and, once it is full, tsumi-previous.log: 6 MB at most in all.
 final class AppLogStore: @unchecked Sendable {
   static var defaultFolder: URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -164,7 +178,7 @@ final class AppLogStore: @unchecked Sendable {
     return formatter
   }()
 
-  init(folder: URL, maxFileSize: Int = 1_000_000) {
+  init(folder: URL, maxFileSize: Int = 3_000_000) {
     self.folder = folder
     self.maxFileSize = maxFileSize
   }
@@ -280,7 +294,7 @@ final class AppLogStore: @unchecked Sendable {
   }
 
   /// Lines for the Logs screen, newest first.
-  static func parse(_ text: String, limit: Int = 3000) -> [AppLogLine] {
+  static func parse(_ text: String, limit: Int = 10_000) -> [AppLogLine] {
     var result: [AppLogLine] = []
     for (index, line) in text.split(separator: "\n").enumerated().reversed() {
       if result.count >= limit { break }

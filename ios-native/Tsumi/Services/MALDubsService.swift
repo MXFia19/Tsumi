@@ -53,6 +53,7 @@ final class MALDubsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, lists, ttl: TimeInterval(Int.random(in: 100...200) * 60))
       return lists
     } catch {
+      AppLog.failure(.library, "List of dubbed anime not updated", error, level: .warning)
       if let stale = await DiskCache.shared.get(cacheKey, as: MALDubLists.self, allowExpired: true) { return stale }
       ServiceMessages.send(.error, "Dub Caching Failed", "Failed to load dub information!")
       return MALDubLists()

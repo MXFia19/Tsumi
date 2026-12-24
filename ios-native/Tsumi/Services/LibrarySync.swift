@@ -513,6 +513,7 @@ final class LibrarySync {
         report(tracker) { $0.text = text }
       }
       let status = await Self.call(tracker, "POST", request.path, body: request.body).status
+      AppLog.debug(.library, "\(tracker.name) \(request.path) (\(request.keys.count) titles): \(status)")
       if (200..<300).contains(status) {
         let sent = changes.filter { request.keys.contains($0.key) }
         state.buckets = LibrarySyncPlan.withSent(state.buckets, tracker, sent, request.kind, now: LibraryLogic.now())
@@ -542,6 +543,8 @@ final class LibrarySync {
   // MARK: - Running
 
   private func syncTracker(_ tracker: LibraryTracker) async {
+    let started = Date()
+    AppLog.info(.library, "\(tracker.name) sync started, \(pending(tracker).count) changes to send")
     report(tracker) { status in
       status.busy = true
       status.error = ""
@@ -574,6 +577,7 @@ final class LibrarySync {
       saveState(tracker, state)
       try await sendChanges(tracker, state, anime: anime)
       let at = LibraryLogic.date(state.at)
+      AppLog.info(.library, "\(tracker.name) sync done in \(AppLog.elapsed(since: started)), \(pending(tracker).count) changes left")
       report(tracker) { status in
         status.busy = false
         status.text = ""

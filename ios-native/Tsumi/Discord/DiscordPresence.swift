@@ -59,7 +59,9 @@ final class DiscordPresence {
   }
 
   private(set) var account: Account = .notLinked
-  private(set) var lastError: String?
+  private(set) var lastError: String? {
+    didSet { if let lastError, lastError != oldValue { AppLog.warning(.discord, lastError) } }
+  }
 
   /// What the player is doing now; nil without a player. Set by AppWiring.
   @ObservationIgnored var nowPlaying: (() -> DiscordNowPlaying?)?
@@ -315,6 +317,7 @@ final class DiscordPresence {
   }
 
   private func statusChanged(_ status: DiscordClientStatus, error: String?) {
+    AppLog.debug(.discord, "Connection: \(status)\(error.map { ", \($0)" } ?? "")")
     switch status {
     case .ready:
       guard Self.storedRefreshToken() != nil else {

@@ -82,6 +82,12 @@ struct ShellSettingsDestination: View {
   let route: ShellSettingsRoute
 
   var body: some View {
+    content
+      .onAppear { AppLog.info(.navigation, "Settings: \(String(describing: route))") }
+  }
+
+  @ViewBuilder
+  private var content: some View {
     switch route {
     case .player:
       ShellPlayerSettingsView()

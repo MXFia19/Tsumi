@@ -20,7 +20,9 @@ enum AppTab: String, Hashable, CaseIterable {
 final class AppRouter {
   static let shared = AppRouter()
 
-  var selectedTab: AppTab = .home
+  var selectedTab: AppTab = .home {
+    didSet { if selectedTab != oldValue { AppLog.info(.navigation, "Tab: \(selectedTab.rawValue)") } }
+  }
   /// Details sheet (DetailsModal.svelte equivalent).
   var presentedMedia: Media?
   /// Page of an actor, a director... over the details (PersonView).
@@ -29,12 +31,17 @@ final class AppRouter {
   private(set) var personTrail: [PersonStep] = []
   /// Set before switching to the Search tab to show a section's full list or a preset query.
   var pendingSearch: PendingSearch?
-  var showNotifications = false
-  var showProfiles = false
+  var showNotifications = false {
+    didSet { if showNotifications && !oldValue { AppLog.info(.navigation, "Notifications opened") } }
+  }
+  var showProfiles = false {
+    didSet { if showProfiles && !oldValue { AppLog.info(.navigation, "Profiles opened") } }
+  }
 
   private init() {}
 
   func open(_ media: Media) {
+    AppLog.info(.navigation, "Details of \(media.title.display()) (\(media.id))")
     if let current = presentedMedia {
       if let person = presentedPerson {
         person.openedMediaId = media.id
@@ -50,6 +57,7 @@ final class AppRouter {
   /// A name of the "Cast & Crew" list: the page of the person, over the details of the title.
   func openPerson(_ person: TitlePerson) {
     guard presentedMedia != nil else { return }
+    AppLog.info(.navigation, "Page of \(person.name) (\(person.id))")
     presentedPerson = PersonPage(person)
   }
 
@@ -75,6 +83,7 @@ final class AppRouter {
 
   /// Opens the Search tab on a given home section (its "see all" list).
   func showAll(sectionTitle: String) {
+    AppLog.info(.navigation, "Full list of \(sectionTitle)")
     pendingSearch = PendingSearch(sectionTitle: sectionTitle, query: nil)
     showSearchPage()
   }

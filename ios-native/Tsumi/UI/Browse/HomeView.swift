@@ -153,6 +153,7 @@ final class BrowseSectionRowModel {
       loadedKey = key
       applyFirstPage(result)
     } catch {
+      AppLog.failure(.library, "Home row \(title) failed", error, level: .warning)
       if Task.isCancelled || current != generation { return }
       loadedKey = key
       phase = isEmpty ? .failed(error.localizedDescription) : .loaded
@@ -179,6 +180,7 @@ final class BrowseSectionRowModel {
       let added = append(result)
       hasNextPage = result.hasNextPage && added > 0
     } catch {
+      AppLog.failure(.library, "Next page of the Home row \(title) failed", error, level: .warning)
       isLoadingMore = false
       guard current == generation else { return }
       hasNextPage = false

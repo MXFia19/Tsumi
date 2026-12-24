@@ -40,6 +40,7 @@ final class ForYouRowModel {
       if found != cards { cards = found }
       hiddenState = found.isEmpty ? state : nil
     } catch {
+      AppLog.failure(.library, "For You row failed", error, level: .warning)
       if Task.isCancelled { return }
       // No answer: what is already there stays, else the row tries again at the next visit of Home.
       failed = true

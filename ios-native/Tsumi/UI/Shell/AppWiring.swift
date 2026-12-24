@@ -213,6 +213,7 @@ enum ShellLaunch {
     guard !started else { return }
     started = true
     AppLogSession.start()
+    let started = Date()
     AppWiring.configure()
     Services.shared.start()
     // Home screen widgets and lock screen countdowns (Widgets/TsumiWidgetBridge.swift).
@@ -221,6 +222,7 @@ enum ShellLaunch {
     ShellConnectionMonitor.shared.start()
     // Offline downloads: reconnects to the background download sessions.
     DownloadCenter.shared.start()
+    AppLog.info(.app, "Launch done in \(AppLog.elapsed(since: started))")
   }
 
   static func startFromView() async {
@@ -282,6 +284,7 @@ final class ShellAppDelegate: NSObject, UIApplicationDelegate {
 
   /// Offline downloads finished while the app was suspended / closed.
   func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+    AppLog.info(.downloads, "iOS woke the app for its background downloads")
     DownloadCenter.shared.handleBackgroundEvents(identifier, completion: completionHandler)
   }
 }
@@ -309,10 +312,15 @@ enum ShellBackgroundRefresh {
   static func schedule() {
     let request = BGAppRefreshTaskRequest(identifier: identifier)
     request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-    try? BGTaskScheduler.shared.submit(request)
+    do {
+      try BGTaskScheduler.shared.submit(request)
+    } catch {
+      AppLog.failure(.app, "Planning the background refresh", error, level: .warning)
+    }
   }
 
   private static func run(_ task: BGTask) {
+    AppLog.info(.app, "Background refresh started by iOS")
     schedule()
     let finished = ServiceLocked<Bool>(false)
     let complete: (Bool) -> Void = { success in
@@ -321,7 +329,10 @@ enum ShellBackgroundRefresh {
         done = true
         return true
       }
-      if first { task.setTaskCompleted(success: success) }
+      if first {
+        AppLog.info(.app, success ? "Background refresh done" : "Background refresh stopped by iOS")
+        task.setTaskCompleted(success: success)
+      }
     }
     let work = Task { @MainActor in
       ShellLaunch.start()

@@ -238,6 +238,8 @@ final class BrowseSearchModel {
 
   private func run(_ key: RunKey) async {
     lastRunKey = key
+    let started = Date()
+    AppLog.info(.navigation, "Search: \(section.map { "section \($0.title)" } ?? "\"\(key.filters.text)\"")\(key.filters.soraModule.map { ", module \($0)" } ?? "")\(key.filters.catalogKey != nil ? ", catalog" : "")")
     token += 1
     let current = token
     isTraceMode = false
@@ -294,9 +296,11 @@ final class BrowseSearchModel {
       media = BrowseSectionRowModel.unique(result.media)
       episodes = BrowseSectionRowModel.unique(result.episodes.map { BrowseEpisodeCardData(feed: $0) })
       page = 1
+      AppLog.debug(.navigation, "Search: \(media.count) titles and \(episodes.count) episodes on the first page in \(AppLog.elapsed(since: started))")
       hasNextPage = result.hasNextPage
       phase = .loaded
     } catch {
+      AppLog.failure(.library, "Search failed", error, level: .warning)
       guard current == token else { return }
       if Task.isCancelled {
         lastRunKey = nil
@@ -332,6 +336,7 @@ final class BrowseSearchModel {
       }
       hasNextPage = result.hasNextPage && added > 0
     } catch {
+      AppLog.failure(.library, "Next page of the search failed", error, level: .warning)
       isLoadingMore = false
       guard current == token else { return }
       hasNextPage = false

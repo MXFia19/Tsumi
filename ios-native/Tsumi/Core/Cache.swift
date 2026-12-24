@@ -72,8 +72,10 @@ actor DiskCache {
   func set<T: Codable>(_ key: String, _ value: T, ttl: TimeInterval) {
     let expires = Date().addingTimeInterval(ttl)
     remember(key, expires: expires, value: value)
-    if let data = try? JSONEncoder().encode(Entry(expires: expires, value: value)) {
-      try? data.write(to: fileURL(key), options: .atomic)
+    do {
+      try JSONEncoder().encode(Entry(expires: expires, value: value)).write(to: fileURL(key), options: .atomic)
+    } catch {
+      AppLog.failure(.app, "Saving an answer in the cache", error, level: .warning)
     }
   }
 
@@ -83,6 +85,7 @@ actor DiskCache {
   }
 
   func clear() {
+    AppLog.info(.app, "Cache emptied")
     memory.removeAll()
     try? FileManager.default.removeItem(at: directory)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -135,6 +135,7 @@ final class LiveCountdownManager {
       reload()
       return true
     } catch {
+      AppLog.failure(.app, "Starting a live countdown", error, level: .warning)
       if !quiet {
         ServiceMessages.shared.post(.error, "Couldn't Start the Countdown", error.localizedDescription)
       }

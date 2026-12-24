@@ -311,6 +311,7 @@ enum ShellNavigation {
 @MainActor
 enum ShellDeepLinks {
   static func handle(_ url: URL) {
+    AppLog.info(.navigation, "Link opened: \(url.scheme ?? "?")://\(url.host() ?? "")")
     if DiscordPresence.isAuthCallback(url) {
       // discord-<app id>:/authorize/callback: consumed by the Discord SDK (account linking).
       return
@@ -332,7 +333,10 @@ enum ShellDeepLinks {
       return
     }
     Task { @MainActor in
-      guard let link = await Services.shared.handle(url: url) else { return }
+      guard let link = await Services.shared.handle(url: url) else {
+        AppLog.warning(.navigation, "The link opens nothing in the app")
+        return
+      }
       await ShellDeepLinks.route(link)
     }
   }

@@ -64,6 +64,7 @@ final class SoraResultModel {
         self.selectedSeason = SoraResultSource.startSeason(SoraResultSource.seasons(of: list)) { progress[$0] != nil }
         self.phase = .loaded(list)
       } catch {
+        AppLog.failure(.extensions, "Episodes of the module result \(result.title) not loaded", error, level: .warning)
         guard let self, current == self.token, !PlaybackResolver.isCancellation(error) else { return }
         let message = error.localizedDescription
         self.phase = .failed(message.isEmpty ? "Failed to load the episodes" : message)

@@ -38,6 +38,9 @@ final class DownloadCenter {
   private(set) var needsAppOpen = false
   @ObservationIgnored private var assetSession: AVAssetDownloadURLSession?
   @ObservationIgnored private var started = false
+  /// Last tenth of each download written in the log, and why the queue waits.
+  @ObservationIgnored private var loggedTenths: [String: Int] = [:]
+  @ObservationIgnored private var loggedWait: String?
   /// Both background sessions reported their running tasks (pump waits for it).
   @ObservationIgnored private var reconnected = 0
   /// Items whose resolution / preparation runs in this process (token of the run, so a paused then resumed
@@ -147,6 +150,7 @@ final class DownloadCenter {
   }
 
   private func reattach(fileTasks tasks: [URLSessionDownloadTask]) {
+    AppLog.info(.downloads, "\(tasks.count) file transfers of iOS found at launch")
     for task in tasks {
       guard !needsAppOpen, let tag = DownloadTaskTag(task.taskDescription), let item = self.item(tag.id), item.status != .completed, item.status != .paused else {
         ownFileCancels.insert(task.taskIdentifier)
@@ -168,6 +172,7 @@ final class DownloadCenter {
   }
 
   private func reattach(assetTasks tasks: [AVAssetDownloadTask]) {
+    AppLog.info(.downloads, "\(tasks.count) HLS transfers of iOS found at launch")
     for task in tasks {
       // Unknown, finished or duplicate download: cancelled, its partial package is deleted on completion.
       guard let id = task.taskDescription, let item = self.item(id), item.status != .completed, assetTasks[id] == nil else {
@@ -184,6 +189,8 @@ final class DownloadCenter {
   private func reconnectedSession() {
     reconnected += 1
     guard reconnected == 2 else { return }
+    let counts = Dictionary(grouping: items, by: { String(describing: $0.status) }).map { "\($0.value.count) \($0.key)" }.sorted()
+    AppLog.info(.downloads, "\(items.count) downloads\(counts.isEmpty ? "" : ": " + counts.joined(separator: ", "))\(needsAppOpen ? ", only while the app is open" : "")")
     // Interrupted while resolving / preparing, or tasks lost: start again with a fresh link.
     for item in items where item.status.isRunning {
       let hasTasks = fileTasks[item.id] != nil || !(segmentTasks[item.id]?.isEmpty ?? true) || assetTasks[item.id] != nil
@@ -219,6 +226,7 @@ final class DownloadCenter {
   }
 
   func backgroundEventsFinished(_ identifier: String) {
+    AppLog.info(.downloads, "Background events of iOS handled")
     save(now: true)
     backgroundCompletionHandlers.removeValue(forKey: identifier)?()
   }
@@ -226,9 +234,16 @@ final class DownloadCenter {
   // MARK: - Persistence
 
   private func load() {
-    guard let data = try? Data(contentsOf: DownloadStorage.indexURL),
-          let list = try? JSONDecoder().decode([DownloadLossyItem].self, from: data) else { return }
+    guard FileManager.default.fileExists(atPath: DownloadStorage.indexURL.path) else { return }
+    let list: [DownloadLossyItem]
+    do {
+      list = try JSONDecoder().decode([DownloadLossyItem].self, from: Data(contentsOf: DownloadStorage.indexURL))
+    } catch {
+      AppLog.failure(.downloads, "Reading the list of downloads", error)
+      return
+    }
     let loaded = list.compactMap { $0.value }
+    if loaded.count < list.count { AppLog.warning(.downloads, "\(list.count - loaded.count) unreadable downloads in the list") }
     items = loaded.sorted { $0.createdAt < $1.createdAt }
     indexIntact = loaded.count == list.count
   }
@@ -247,15 +262,20 @@ final class DownloadCenter {
   }
 
   private func writeIndex() {
-    guard let data = try? JSONEncoder().encode(items) else { return }
-    try? data.write(to: DownloadStorage.indexURL, options: .atomic)
+    do {
+      try JSONEncoder().encode(items).write(to: DownloadStorage.indexURL, options: .atomic)
+    } catch {
+      AppLog.failure(.downloads, "Saving the list of downloads", error)
+    }
   }
 
   private func writeMetadata(_ id: String) {
     guard var item = self.item(id), let folder = try? DownloadStorage.ensureFolder(id) else { return }
     item.seed = nil
-    if let data = try? JSONEncoder().encode(item) {
-      try? data.write(to: folder.appendingPathComponent("metadata.json"), options: .atomic)
+    do {
+      try JSONEncoder().encode(item).write(to: folder.appendingPathComponent("metadata.json"), options: .atomic)
+    } catch {
+      AppLog.failure(.downloads, "\(id): saving its details", error, level: .warning)
     }
   }
 
@@ -321,6 +341,7 @@ final class DownloadCenter {
     save()
     let title = AniListService.shared.title(media)
     if added > 0 {
+      AppLog.info(.downloads, "\(added) queued: \(media.id), episodes \(episodes.prefix(20).map { String($0.ref.number) }.joined(separator: ", ")), from \(source?.extensionKey ?? "the default extension")")
       let detail = episodes.count == 1 ? "\(title) - Episode \(episodes[0].ref.number)" : title
       ServiceMessages.shared.post(.success, added == 1 ? "Download queued" : "\(added) downloads queued", detail)
     } else {
@@ -353,6 +374,7 @@ final class DownloadCenter {
   func pause(_ id: String) {
     guard let item = self.item(id), item.status != .completed else { return }
     preparing.removeValue(forKey: id)
+    AppLog.info(.downloads, "\(id): paused at \(Int(item.progress * 100)) %")
     if let task = fileTasks.removeValue(forKey: id) {
       ownFileCancels.insert(task.taskIdentifier)
       task.cancel(byProducingResumeData: { data in
@@ -369,6 +391,7 @@ final class DownloadCenter {
 
   func resume(_ id: String) {
     guard let item = self.item(id), item.status == .paused || item.status == .failed else { return }
+    AppLog.info(.downloads, "\(id): resumed (was \(item.status))")
     if item.status == .paused, let task = assetTasks[id] {
       task.resume()
       update(id) { $0.status = .downloading }
@@ -386,6 +409,8 @@ final class DownloadCenter {
   func remove(_ id: String) {
     guard let item = self.item(id) else { return }
     preparing.removeValue(forKey: id)
+    AppLog.info(.downloads, "\(id): deleted (was \(item.status), \(DownloadNaming.bytes(item.bytes)))")
+    loggedTenths.removeValue(forKey: id)
     if let task = fileTasks.removeValue(forKey: id) {
       ownFileCancels.insert(task.taskIdentifier)
       task.cancel()
@@ -427,9 +452,17 @@ final class DownloadCenter {
   }
 
   private func storeResumeData(_ id: String, _ data: Data?) {
-    guard let data, item(id) != nil, let folder = try? DownloadStorage.ensureFolder(id) else { return }
-    try? data.write(to: folder.appendingPathComponent("resume.data"), options: .atomic)
-    update(id) { $0.hasResumeData = true }
+    guard item(id) != nil else { return }
+    guard let data else {
+      AppLog.info(.downloads, "\(id): the server doesn't allow to continue, it will start over")
+      return
+    }
+    do {
+      try data.write(to: DownloadStorage.ensureFolder(id).appendingPathComponent("resume.data"), options: .atomic)
+      update(id) { $0.hasResumeData = true }
+    } catch {
+      AppLog.failure(.downloads, "\(id): saving where it stopped", error, level: .warning)
+    }
   }
 
   // MARK: - Queue
@@ -441,7 +474,12 @@ final class DownloadCenter {
   func pump() {
     guard started, reconnected >= 2 else { return }
     // Offline: the queue waits (a resolution would fail and use up the retries); see observeConnection.
-    guard !ShellConnectionMonitor.shared.isOffline, !waitsForApp else { return }
+    let wait = ShellConnectionMonitor.shared.isOffline ? "no connection" : (waitsForApp ? "the app must be open" : nil)
+    if wait != loggedWait, wait == nil || items.contains(where: { $0.status == .queued }) {
+      loggedWait = wait
+      AppLog.info(.downloads, wait.map { "The queue waits: \($0)" } ?? "The queue goes on")
+    }
+    guard wait == nil else { return }
     var free = maxConcurrent - items.filter { $0.status.isRunning }.count
     guard free > 0 else { return }
     for item in items where item.status == .queued {
@@ -507,6 +545,7 @@ final class DownloadCenter {
       return
     }
     if ShellConnectionMonitor.shared.isOffline || waitsForApp {
+      AppLog.info(.downloads, "\(id): goes on once the connection or the app is back")
       // Connection lost, or app in the background: continue once it is back (pump runs again then).
       update(id) {
         $0.status = .queued
@@ -516,6 +555,7 @@ final class DownloadCenter {
     }
     let final = (error as? DownloadFailure)?.final ?? false
     if !final && item.attempts < Self.autoRetries {
+      AppLog.info(.downloads, "\(id): new attempt with a fresh link in 4 seconds")
       update(id) {
         $0.attempts += 1
         $0.status = .queued
@@ -527,6 +567,7 @@ final class DownloadCenter {
       }
       return
     }
+    AppLog.error(.downloads, "\(id): given up\(final ? "" : " after \(item.attempts + 1) attempts"): \(Self.message(error))")
     update(id) {
       $0.status = .failed
       $0.error = Self.message(error)
@@ -626,6 +667,7 @@ final class DownloadCenter {
     } catch {
       if PlaybackResolver.isCancellation(error) { throw error }
       if let seed = item.seed, Date().timeIntervalSince(seed.date) < Self.seedMaxAge {
+        AppLog.failure(.downloads, "\(item.id): no fresh link, the one of the player is used", error, level: .warning)
         return ResolvedStream(url: seed.url, headers: seed.headers, subtitleURL: seed.subtitleURL, source: nil)
       }
       throw error
@@ -659,6 +701,7 @@ final class DownloadCenter {
     defer { bytes.task.cancel() }
     let http = response as? HTTPURLResponse
     let status = http?.statusCode ?? 200
+    AppLog.info(.downloads, "Link checked: HTTP \(status), \(response.mimeType ?? "unknown type"), \(http?.value(forHTTPHeaderField: "Content-Range") ?? "no part support"), \((response.url ?? url).absoluteString)")
     if !(200..<300).contains(status) { throw DownloadFailure(DownloadNaming.httpMessage(status)) }
     let mime = (response.mimeType ?? "").lowercased()
     if mime.contains("html") { throw DownloadFailure("The source returned a web page instead of a video (expired or protected link).") }
@@ -774,6 +817,7 @@ final class DownloadCenter {
     let resumeURL = DownloadStorage.folder(id).appendingPathComponent("resume.data")
     if item(id)?.hasResumeData == true, let data = try? Data(contentsOf: resumeURL) {
       task = session.downloadTask(withResumeData: data)
+      AppLog.info(.downloads, "\(id): goes on where it stopped")
     }
     try? FileManager.default.removeItem(at: resumeURL)
     if task == nil {
@@ -827,6 +871,7 @@ final class DownloadCenter {
     guard isCurrent() else { throw DownloadSuperseded() }
     let height: Int? = (variant?.height ?? 0) > 0 ? variant?.height : nil
     update(id) { $0.quality = height }
+    AppLog.info(.downloads, "\(id): HLS, \(master?.variants.count ?? 1) quality(ies), picked \(height.map { "\($0)p" } ?? "the only one") for \"\(quality)\", \(videoPlan.segmentCount) segments, \(Int(videoPlan.duration.isFinite ? videoPlan.duration : 0)) s\(audioPlan == nil ? "" : ", separate audio")\(videoPlan.hasAESKey ? ", encrypted" : "")")
 
     let needsFiles = videoPlan.hasAESKey || audioPlan?.hasAESKey == true || item(id)?.preferFiles == true
     if !needsFiles {
@@ -1015,12 +1060,23 @@ final class DownloadCenter {
 
   // MARK: - Session events
 
+  /// One line every 10 %.
+  private func logProgress(_ item: DownloadItem) {
+    guard item.progress.isFinite else { return }
+    let tenth = Int(item.progress * 10)
+    let last = loggedTenths[item.id] ?? 0
+    guard tenth != last else { return }
+    loggedTenths[item.id] = tenth
+    if tenth > last { AppLog.debug(.downloads, "\(item.id): \(tenth * 10) %, \(DownloadNaming.bytes(item.bytes)) of \(DownloadNaming.bytes(item.totalBytes))") }
+  }
+
   func fileProgress(id: String, written: Int64, expected: Int64) {
     guard let item = self.item(id), item.status == .downloading else { return }
     if let index = items.firstIndex(where: { $0.id == id }) {
       items[index].bytes = written
       items[index].totalBytes = max(expected, 0)
       items[index].progress = expected > 0 ? min(Double(written) / Double(expected), 0.999) : 0
+      logProgress(items[index])
     }
   }
 
@@ -1040,6 +1096,7 @@ final class DownloadCenter {
     items[index].bytes = bytes
     items[index].totalBytes = parts.total
     items[index].progress = min(Double(bytes) / Double(parts.total), 0.999)
+    logProgress(items[index])
   }
 
   func fileTaskCompleted(_ result: DownloadTaskResult) {
@@ -1075,6 +1132,7 @@ final class DownloadCenter {
       }
       if result.cancelled {
         // Cancelled by the system (app force quit...): queued again, it continues from its resume data.
+        AppLog.warning(.downloads, "\(id): stopped by iOS, queued again")
         update(id) { $0.status = .queued }
         pump()
         return
@@ -1120,6 +1178,7 @@ final class DownloadCenter {
         items[index].bytes += size
         items[index].progress = min(Double(done) / Double(total), 0.999)
         items[index].totalBytes = Int64(Double(items[index].bytes) / Double(done) * Double(total))
+        logProgress(items[index])
         save()
       }
       // The next waiting segments take the place of this one.
@@ -1130,6 +1189,7 @@ final class DownloadCenter {
       let isPart = DownloadParts.isPart(result.tag.file)
       if isPart, result.error is DownloadRangeIgnored {
         // Range worked on the first bytes but not here: the whole file with one task.
+        AppLog.info(.downloads, "\(id): the server ignores the parts, whole file in one request")
         cancelSegments(id)
         update(id) { $0.preferWholeFile = true }
         failed(id, DownloadRangeIgnored())
@@ -1144,6 +1204,7 @@ final class DownloadCenter {
       if isPart, [429, 503, 509].contains(result.status ?? 0), !(segmentTasks[id]?.isEmpty ?? true),
          let entry = segmentURLs[id]?[result.tag.file] {
         // The host limits the connections: this part waits until a running one is done.
+        AppLog.info(.downloads, "\(id): \(result.tag.file) waits, the server limits the connections (HTTP \(result.status ?? 0))")
         segmentPending[id, default: []].append(HLSResource(kind: .segment, url: entry.url, file: result.tag.file, range: entry.range))
         return
       }
@@ -1175,6 +1236,7 @@ final class DownloadCenter {
     if isComplete(id) {
       finishFiles(id)
     } else {
+      AppLog.warning(.downloads, "\(id): transfers over but files are missing, queued again")
       update(id) { $0.status = .queued }
       pump()
     }
@@ -1188,6 +1250,7 @@ final class DownloadCenter {
     if items[index].totalBytes > 0 {
       items[index].bytes = Int64(Double(items[index].totalBytes) * fraction)
     }
+    logProgress(items[index])
   }
 
   func assetCompleted(id: String, taskIdentifier: Int, relativePath: String?, error: Error?, cancelled: Bool) {
@@ -1226,6 +1289,7 @@ final class DownloadCenter {
       try? FileManager.default.removeItem(at: DownloadStorage.homeURL(relativePath))
     }
     // AVFoundation could not save it (headers, unusual playlist...): the next attempt goes segment by segment.
+    AppLog.info(.downloads, "\(id): iOS could not save the HLS stream, the next attempt goes segment by segment")
     update(id) { $0.preferFiles = true }
     failed(id, error ?? DownloadFailure("The HLS download stopped unexpectedly."))
   }
@@ -1280,6 +1344,7 @@ final class DownloadCenter {
 
   private func complete(_ id: String) {
     // A run still preparing (relaunch race) must not start another transfer.
+    loggedTenths.removeValue(forKey: id)
     preparing.removeValue(forKey: id)
     var size = DownloadStorage.size(of: DownloadStorage.folder(id))
     if let path = item(id)?.assetPath { size += DownloadStorage.size(of: DownloadStorage.homeURL(path)) }
@@ -1337,7 +1402,11 @@ final class DownloadCenter {
     case .none:
       url = nil
     }
-    guard let url else { return nil }
+    guard let url else {
+      AppLog.error(.downloads, "\(item.id): downloaded but its file is not found (\(item.kind.map { String(describing: $0) } ?? "no kind"), \(item.mediaFile ?? item.assetPath ?? "no file"))")
+      return nil
+    }
+    AppLog.info(.downloads, "\(item.id): plays from the device")
     let subtitle = item.subtitleFile.flatMap { DownloadStorage.fileURL(id: item.id, file: $0) }
     let key = item.source?.extensionKey ?? "downloads"
     let current = MediaStore.shared.media(media.id) ?? item.media
@@ -1413,6 +1482,7 @@ enum DownloadResolver {
       ?? 0
     let chosen = min(max(index, 0), stream.servers.count - 1)
     let server = stream.servers[chosen]
+    AppLog.info(.downloads, "\(item.id): link found on \(ext.key), server \(chosen + 1) of \(stream.servers.count) (\(server.title))")
     // The other servers, in the extension's order, for a dead first one (resolve.js orderServerIndexes).
     let alternatives = stream.servers.indices
       .filter { $0 != chosen }

@@ -325,6 +325,7 @@ final class BrowseImageCache: @unchecked Sendable {
     do {
       let (data, response) = try await URLSession.shared.data(for: request)
       if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        AppLog.debug(.network, "Picture \(url.absoluteString): HTTP \(http.statusCode)")
         failures.update { $0.insert(url) }
         return nil
       }
@@ -336,6 +337,7 @@ final class BrowseImageCache: @unchecked Sendable {
       cache.setObject(prepared, forKey: url as NSURL, cost: data.count)
       return prepared
     } catch {
+      AppLog.failure(.network, "Picture \(url.absoluteString)", error, level: .debug)
       return nil
     }
   }

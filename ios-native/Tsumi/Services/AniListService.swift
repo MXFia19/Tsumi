@@ -586,6 +586,7 @@ final class AniListService: @unchecked Sendable {
         }
         return items
       } catch {
+        AppLog.failure(.library, "Downloading the AniList lists (page or attempt failed)", error, level: .warning)
         lastError = error
         if let serviceError = error as? ServiceError, case .offline = serviceError { throw error }
         if attempt < 3 { try? await Task.sleep(nanoseconds: 5_000_000_000) }
@@ -650,6 +651,7 @@ final class AniListService: @unchecked Sendable {
           throw ServiceError.api(ServiceJSON.errorMessage(json) ?? "AniList did not save the favourite")
         }
       } catch {
+        AppLog.failure(.library, "Changing the AniList favourite \(id)", error, level: .warning)
         // Nothing to undo after a profile switch (the flags were reset) or when the heart was tapped again meanwhile.
         guard AccountStore.shared.current?.id == account, self.isFavourite(id: id) == next else { return }
         self.setFavourite(id: id, previous)
@@ -727,6 +729,7 @@ final class AniListService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, page, ttl: ttl)
       return finalize(page, fresh: true, scope: scope)
     } catch {
+      AppLog.failure(.library, "AniList page not updated, the saved copy is used when there is one", error, level: .warning)
       if let stale = await DiskCache.shared.get(cacheKey, as: AniListCachedPage.self, allowExpired: true) {
         return finalize(stale, fresh: false, scope: scope)
       }
@@ -773,6 +776,7 @@ final class AniListService: @unchecked Sendable {
         all.append(contentsOf: result.items)
         if !result.hasNextPage { break }
       } catch {
+        AppLog.failure(.library, "Reading a list of AniList titles stopped at page \(page)", error, level: .warning)
         lastError = error
         break
       }
@@ -814,6 +818,7 @@ final class AniListService: @unchecked Sendable {
       }
       return finalize(page, fresh: true, scope: scope).items.first
     } catch {
+      AppLog.failure(.library, "AniList title not updated, the saved copy is used when there is one", error, level: .warning)
       if let stale = await DiskCache.shared.get(cacheKey, as: AniListCachedPage.self, allowExpired: true) {
         return finalize(stale, fresh: false, scope: scope).items.first
       }
@@ -905,6 +910,7 @@ final class AniListService: @unchecked Sendable {
       }
       return forCurrentViewer(result)
     } catch {
+      AppLog.failure(.library, "AniList titles search not updated, the saved copy is used when there is one", error, level: .warning)
       if let stale = await DiskCache.shared.get(cacheKey, as: [String: Media].self, allowExpired: true) { return forCurrentViewer(stale) }
       throw error
     }

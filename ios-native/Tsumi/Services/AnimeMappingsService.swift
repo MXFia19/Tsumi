@@ -360,6 +360,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, index, ttl: 24 * 3600)
       return index
     } catch {
+      AppLog.failure(.library, "List of anime ids not loaded", error, level: .warning)
       return nil
     }
   }
@@ -458,6 +459,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, mappings, ttl: mappingTTL(anilistId: anilistId))
       return mappings
     } catch {
+      AppLog.failure(.library, "Episode data (ani.zip) of anime \(anilistId) not loaded, the saved copy is used when there is one", error, level: .debug)
       return await DiskCache.shared.get(cacheKey, as: AniZipMappings.self, allowExpired: true)
     }
   }
@@ -478,6 +480,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, id, ttl: mappingTTL(anilistId: anilistId))
       return id.isEmpty ? nil : id
     } catch {
+      AppLog.failure(.library, "Kitsu id of anime \(anilistId) not loaded", error, level: .warning)
       let stale = await DiskCache.shared.get(cacheKey, as: String.self, allowExpired: true)
       return (stale?.isEmpty ?? true) ? nil : stale
     }
@@ -505,6 +508,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, episodes, ttl: TimeInterval(Int.random(in: 1...3) * 24 * 3600))
       return episodes
     } catch {
+      AppLog.failure(.library, "Kitsu episodes not loaded", error, level: .warning)
       return await DiskCache.shared.get(cacheKey, as: [KitsuEpisode].self, allowExpired: true) ?? []
     }
   }
@@ -597,6 +601,7 @@ final class AnimeMappingsService: @unchecked Sendable {
         do {
           (data, response) = try await HTTP.data(url, timeout: timeout, allowErrorStatus: true)
         } catch {
+          AppLog.failure(.library, "Jikan server \(mirror.rawValue) does not answer", error, level: .warning)
           jikanMirrorDown.update { $0[mirror.rawValue] = Date() }
           lastError = error
           break retrying
@@ -663,6 +668,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, result, ttl: TimeInterval(Int.random(in: 1...3) * 24 * 3600))
       return result
     } catch {
+      AppLog.failure(.library, "Jikan episodes of MyAnimeList \(malId) not loaded", error, level: .warning)
       return await DiskCache.shared.get(cacheKey, as: JikanEpisodePage.self, allowExpired: true)
     }
   }

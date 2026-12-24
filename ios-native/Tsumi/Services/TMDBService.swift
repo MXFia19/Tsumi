@@ -382,6 +382,7 @@ final class TMDBService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, details, ttl: Self.detailsTTL(details))
       return details
     } catch {
+      AppLog.failure(.library, "TMDB details of \(type.rawValue) \(id) not loaded, the saved copy is used when there is one", error, level: .warning)
       return await DiskCache.shared.get(cacheKey, as: TMDBDetails.self, allowExpired: true)
     }
   }
@@ -818,6 +819,7 @@ final class TMDBService: @unchecked Sendable {
       await DiskCache.shared.set(cacheKey, TVMazeNext(episode: next), ttl: 6 * 3600)
       return next
     } catch {
+      AppLog.failure(.library, "Next episode (TVmaze) not loaded", error, level: .warning)
       return await DiskCache.shared.get(cacheKey, as: TVMazeNext.self, allowExpired: true)?.episode
     }
   }

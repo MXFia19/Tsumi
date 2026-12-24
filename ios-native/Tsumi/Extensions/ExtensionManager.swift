@@ -173,6 +173,7 @@ final class ExtensionManager {
       guard let config = installedExtension(key), let offline = ExtensionPayloadStore.load(key: key, config: config) else { continue }
       loaded[key] = offline
       interimKeys.insert(key)
+      AppLog.warning(.extensions, "\(key) is slow to load: its saved copy is used for now")
     }
   }
 
@@ -202,6 +203,7 @@ final class ExtensionManager {
     }
     let token = UUID()
     loadTokens[key] = token
+    AppLog.debug(.extensions, "Loading \(key) (\(config.enabled ? "on" : "off"))\(url.isEmpty ? ", without address: the Keychain could not be read" : "")")
     loadingKeys.insert(key)
     loadTasks[key] = Task { [weak self] in
       do {
@@ -247,12 +249,14 @@ final class ExtensionManager {
     if case .sora(let script) = result.backend, !result.isSecure, let acceptedScript, acceptedScript != script {
       // Plain http and the code changed: the approved code keeps running until "Update" in the settings.
       pendingUpdates[key] = ExtensionPendingUpdate(result: result, fromVersion: config.manifest.version, toVersion: result.manifest.version)
+      AppLog.info(.extensions, "\(key): new code waits for your approval (http address)")
       if loaded[key] == nil {
         loaded[key] = ExtensionPayloadStore.load(key: key, config: config)
       }
       return
     }
     apply(result, key: key, announce: true, previousScript: acceptedScript)
+    AppLog.info(.extensions, "\(key) loaded, version \(result.manifest.version ?? "unknown")")
   }
 
   private func failLoading(key: String, token: UUID, error: Error) {
@@ -270,6 +274,7 @@ final class ExtensionManager {
     if loaded[key] == nil, let offline = ExtensionPayloadStore.load(key: key, config: config) {
       loaded[key] = offline
       offlineKeys.insert(key)
+      AppLog.info(.extensions, "\(key) runs from its saved copy")
     } else if runsOfflineCopy {
       offlineKeys.insert(key)
     }
@@ -339,6 +344,7 @@ final class ExtensionManager {
     let manifestURL = preview.manifestURL
     // Computed again: the installed list may have changed while the preview was shown.
     let key = installKey(for: result, url: manifestURL)
+    AppLog.info(.extensions, "Installing \(key), version \(result.manifest.version ?? "unknown")")
     // A launch / refresh load of the same key must not overwrite this fresher copy.
     cancelLoad(key)
     loaded[key] = LoadedExtension(key: key, manifest: result.manifest, backend: result.backend, allowsLocalNetwork: result.allowsLocalNetwork, isSecure: result.isSecure)
@@ -365,6 +371,7 @@ final class ExtensionManager {
   /// Accepts the pending update of `key` ("Update" in the settings).
   func applyUpdate(_ key: String) {
     guard let pending = pendingUpdates[key], installedExtension(key) != nil else { return }
+    AppLog.info(.extensions, "Update of \(key) approved")
     apply(pending.result, key: key, announce: true, previousScript: ExtensionPayloadStore.storedScript(key: key))
   }
 
@@ -405,6 +412,7 @@ final class ExtensionManager {
 
   /// removeExtension(key)
   func removeExtension(_ key: String) {
+    AppLog.info(.extensions, "Removing \(key)")
     cancelLoad(key)
     forgetState(key)
     installed.removeAll { $0.key == key }
@@ -426,6 +434,7 @@ final class ExtensionManager {
   /// value. Runtimes of keys that stay with the same URL are kept; removed keys are unloaded and their
   /// offline copy deleted. The default / starred keys are left to the caller (they are settings values).
   func replaceInstalled(_ configs: [InstalledExtension]) {
+    AppLog.info(.extensions, "Extensions replaced by an imported list of \(configs.count)")
     var list: [InstalledExtension] = []
     var positions: [String: Int] = [:]
     for config in configs {
@@ -465,6 +474,7 @@ final class ExtensionManager {
   /// Removes every extension (settings Reset): unloads them, deletes their offline copies, clears the
   /// default and starred extension, persists the empty list.
   func removeAll() {
+    AppLog.info(.extensions, "Removing every extension")
     let keys = Set(installed.map(\.key)).union(loaded.keys)
     cancelAllLoads()
     loaded.removeAll()
@@ -484,6 +494,7 @@ final class ExtensionManager {
   func toggleExtension(_ key: String, enabled: Bool) {
     guard let index = installed.firstIndex(where: { $0.key == key }) else { return }
     installed[index].enabled = enabled
+    AppLog.info(.extensions, "\(key) turned \(enabled ? "on" : "off")")
     persist()
   }
 
@@ -491,6 +502,7 @@ final class ExtensionManager {
   func setLinkResults(_ key: String, _ value: Bool) {
     guard let index = installed.firstIndex(where: { $0.key == key }), installed[index].linkResults != value else { return }
     installed[index].linkResults = value
+    AppLog.info(.extensions, "\(key): results \(value ? "linked" : "not linked") to AniList / TMDB")
     persist()
   }
 
@@ -518,6 +530,7 @@ final class ExtensionManager {
     for id in scrapers where !id.isEmpty && !unique.contains(id) { unique.append(id) }
     guard let index = installed.firstIndex(where: { $0.key == key }), installed[index].disabledScrapers != unique else { return }
     installed[index].disabledScrapers = unique
+    AppLog.info(.extensions, "\(key): \(unique.count) provider(s) turned off")
     persist()
   }
 
@@ -595,8 +608,10 @@ final class ExtensionManager {
     } else {
       stored = installed
     }
-    if let data = try? JSONEncoder().encode(stored) {
-      UserDefaults.standard.set(data, forKey: Self.storageKey)
+    do {
+      UserDefaults.standard.set(try JSONEncoder().encode(stored), forKey: Self.storageKey)
+    } catch {
+      AppLog.failure(.extensions, "Saving the list of extensions", error)
     }
   }
 

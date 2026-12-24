@@ -153,6 +153,7 @@ final class TsumiWidgetBridge {
       resolveTask = task
     }
     let resolved = await task.value
+    if resolved == nil { AppLog.warning(.app, "Widgets: no storage shared with the app on this install") }
     location = resolved
     isResolved = true
     return resolved
@@ -191,6 +192,7 @@ final class TsumiWidgetBridge {
         }
       }.value
       lastError = result.error
+      if let message = result.error { AppLog.warning(.app, "Widgets not updated: \(message)") }
       if result.error == nil {
         lastWrite = Date()
         // Reloads count against the widgets' daily budget in the background: only when something changed (or

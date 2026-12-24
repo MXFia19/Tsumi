@@ -45,7 +45,12 @@ enum LibraryFiles {
   /// restart): it must not be taken for an empty one, nor written over.
   static func data(_ url: URL) -> Data? {
     guard FileManager.default.fileExists(atPath: url.path) else { return Data() }
-    return try? Data(contentsOf: url)
+    do {
+      return try Data(contentsOf: url)
+    } catch {
+      AppLog.failure(.library, "Reading \(url.lastPathComponent)", error)
+      return nil
+    }
   }
 
   /// nil: the file cannot be read for now.
@@ -64,6 +69,7 @@ enum LibraryFiles {
 
   /// A damaged file is kept next to the new one instead of being written over.
   static func setAside(_ url: URL, copy: Bool = false) {
+    AppLog.error(.library, "\(url.lastPathComponent) is damaged\(copy ? " in part" : ""), a copy is kept next to it")
     let name = url.deletingPathExtension().lastPathComponent
     let target = url.deletingLastPathComponent().appendingPathComponent("\(name).damaged-\(Int(Date().timeIntervalSince1970)).json")
     if copy {
@@ -293,6 +299,7 @@ final class LibraryStore {
     for (key, entry) in entries where (next[key]?.updatedAt ?? 0) <= entry.updatedAt { next[key] = entry }
     lists = contents.lists + lists.filter { LibraryLogic.existingList($0, in: contents.lists) == nil }
     apply(next, keys: Array(next.keys))
+    AppLog.info(.library, "My Lists loaded: \(next.count) titles, \(lists.count) custom lists")
   }
 
   /// Writes the waiting changes now. Blocking: call it off the main thread.
@@ -336,6 +343,7 @@ final class LibraryStore {
   @discardableResult
   private func commit(_ after: LibraryEntry) -> LibraryEntry? {
     let before = entries[after.key]
+    AppLog.info(.library, "My Lists: \(LibraryLogic.titleOf(after)) (\(after.key)): \(Self.logState(before)) → \(LibraryLogic.isEmpty(after) ? "removed" : Self.logState(after))")
     if LibraryLogic.isEmpty(after) {
       guard before != nil else { return nil }
       saveEntries([], removed: [after.key])
@@ -348,6 +356,11 @@ final class LibraryStore {
       Task { await self.refreshTitles([after.key]) }
     }
     return after
+  }
+
+  private static func logState(_ entry: LibraryEntry?) -> String {
+    guard let entry else { return "not listed" }
+    return "\(entry.status?.rawValue ?? "no status"), episode \(entry.progress), score \(entry.score)\(entry.favourite ? ", favourite" : ""), \(entry.lists.count) lists"
   }
 
   /// The entry with the episode counts of its show: they decide when it is completed. Unchanged when TMDB is not
@@ -503,6 +516,7 @@ final class LibraryStore {
 
   /// The titles of the list stay in the library when they are on another list.
   func deleteList(_ name: String) {
+    AppLog.info(.library, "My Lists: custom list deleted")
     saveLists(lists.filter { $0 != name })
     var kept: [LibraryEntry] = []
     var emptied: [String] = []
@@ -561,6 +575,7 @@ final class LibraryStore {
       guard let title = try await loadTitle(key) else { return (key, .missing) }
       return (key, .found(title))
     } catch {
+      AppLog.failure(.library, "TMDB data of \(key) not loaded", error, level: .warning)
       return (key, .noAnswer)
     }
   }
@@ -603,6 +618,7 @@ final class LibraryStore {
   }
 
   private func storeTitles(_ loaded: [String: LibraryTitle]) {
+    if !loaded.isEmpty { AppLog.debug(.library, "My Lists: data of \(loaded.count) titles updated") }
     var updated: [LibraryEntry] = []
     for (key, title) in loaded {
       guard let entry = entries[key] else { continue }
@@ -708,7 +724,10 @@ final class LibraryStore {
   /// Adds a backup to the library. A title already here keeps the most recent of the two entries. Returns the titles
   /// added or updated, nil when the file is not a library.
   func importLibrary(_ data: Data) -> Int? {
-    guard let file = try? JSONDecoder().decode(BackupFile.self, from: data), file.app == "tsumi", file.type == "library" else { return nil }
+    guard let file = try? JSONDecoder().decode(BackupFile.self, from: data), file.app == "tsumi", file.type == "library" else {
+      AppLog.warning(.library, "My Lists: the imported file is not a library of Tsumi (\(AppLog.bytes(data.count)))")
+      return nil
+    }
     loadIfNeeded()
     let now = LibraryLogic.now()
     var imported: [LibraryEntry] = []
@@ -734,6 +753,7 @@ final class LibraryStore {
     }
     saveLists(names)
     saveEntries(imported)
+    AppLog.info(.library, "My Lists: \(imported.count) of \(file.entries.count) titles imported")
     Task { await self.refreshLibrary() }
     return imported.count
   }
