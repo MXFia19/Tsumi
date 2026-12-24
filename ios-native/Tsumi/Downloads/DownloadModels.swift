@@ -17,7 +17,8 @@ enum DownloadStatus: String, Codable, Hashable {
 }
 
 enum DownloadKind: String, Codable, Hashable {
-  /// Direct file (mp4...), background URLSession download task.
+  /// Direct file (mp4...), background URLSession download tasks: byte range parts (DownloadParts), or one task when
+  /// the server doesn't support Range.
   case file
   /// HLS saved by AVAssetDownloadURLSession (.movpkg).
   case hlsAsset
@@ -77,6 +78,11 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   var preferFiles: Bool = false
   /// Direct file paused with URLSession resume data (stored next to the file, not in the index).
   var hasResumeData: Bool = false
+  /// Direct file saved in parts: size of the whole file and of one part.
+  var partedSize: Int64?
+  var partSize: Int64?
+  /// The server ignored Range on a part: the next attempts download the file with one task.
+  var preferWholeFile: Bool = false
 
   var displayEpisode: String {
     if let season = episode.season, let local = episode.localEpisode { return "S\(season) E\(local)" }
@@ -86,7 +92,7 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   enum CodingKeys: String, CodingKey {
     case id, media, episode, episodeTitle, createdAt, status, error, kind, source, seed, attempts, bytes, totalBytes, progress
     case quality, mediaFile, assetPath, subtitleFile, coverFile, sizeOnDisk, completedAt, hlsSignature, segmentsTotal, segmentsDone
-    case preferFiles, hasResumeData
+    case preferFiles, hasResumeData, partedSize, partSize, preferWholeFile
   }
 
   init(id: String, media: Media, episode: EpisodeRef, episodeTitle: String?, source: DownloadSource?, seed: DownloadSeed?) {
@@ -129,6 +135,9 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     segmentsDone = try? container.decodeIfPresent(Int.self, forKey: .segmentsDone)
     preferFiles = (try? container.decodeIfPresent(Bool.self, forKey: .preferFiles)) ?? false
     hasResumeData = (try? container.decodeIfPresent(Bool.self, forKey: .hasResumeData)) ?? false
+    partedSize = try? container.decodeIfPresent(Int64.self, forKey: .partedSize)
+    partSize = try? container.decodeIfPresent(Int64.self, forKey: .partSize)
+    preferWholeFile = (try? container.decodeIfPresent(Bool.self, forKey: .preferWholeFile)) ?? false
   }
 }
 

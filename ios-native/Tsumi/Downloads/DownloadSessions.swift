@@ -106,7 +106,7 @@ enum DownloadStorage {
   }
 }
 
-/// Task description of the file session: "<id>|<file>|<start>-<end>" (range only for byte range segments).
+/// Task description of the file session: "<id>|<file>|<start>-<end>" (range only for byte range segments and parts).
 /// "@video" is the direct video file, named once its type is known.
 struct DownloadTaskTag {
   static let videoFile = "@video"
@@ -155,6 +155,8 @@ struct DownloadTaskResult {
 /// returns); everything else is forwarded to DownloadCenter on the main actor.
 final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAssetDownloadDelegate, @unchecked Sendable {
   private let saved = ServiceLocked<[Int: String]>([:])
+  /// Why a finished file was not kept.
+  private let saveErrors = ServiceLocked<[Int: Error]>([:])
   private let assetLocations = ServiceLocked<[Int: URL]>([:])
 
   // MARK: Files
@@ -172,6 +174,11 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
     guard let folder = DownloadStorage.existingFolder(tag.id) else { return }
     do {
       let destination = folder.appendingPathComponent(file)
+      if DownloadParts.isPart(file), let range = tag.range {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: location.path))?[.size] as? NSNumber)?.int64Value
+        guard status == 206 else { throw DownloadRangeIgnored() }
+        guard size == range.upperBound - range.lowerBound + 1 else { throw DownloadFailure("The server sent an incomplete part of the video.") }
+      }
       if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
       if let range = tag.range, status == 200 {
         // The server ignored Range and sent the whole file: keep the requested bytes.
@@ -185,12 +192,27 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
       saved.update { $0[downloadTask.taskIdentifier] = file }
     } catch {
       // Reported as a failure in didCompleteWithError (no saved file).
+      saveErrors.update { $0[downloadTask.taskIdentifier] = error }
     }
   }
 
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-    guard let tag = DownloadTaskTag(downloadTask.taskDescription), tag.file == DownloadTaskTag.videoFile else { return }
+    guard let tag = DownloadTaskTag(downloadTask.taskDescription) else { return }
     let id = tag.id
+    if DownloadParts.isPart(tag.file) {
+      let taskIdentifier = downloadTask.taskIdentifier
+      if (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 {
+        // Range ignored: the server sends the whole file, stopped at once.
+        saveErrors.update { $0[taskIdentifier] = DownloadRangeIgnored() }
+        downloadTask.cancel()
+        return
+      }
+      Task { @MainActor in
+        DownloadCenter.shared.partProgress(id: id, taskIdentifier: taskIdentifier, written: totalBytesWritten)
+      }
+      return
+    }
+    guard tag.file == DownloadTaskTag.videoFile else { return }
     Task { @MainActor in
       DownloadCenter.shared.fileProgress(id: id, written: totalBytesWritten, expected: totalBytesExpectedToWrite)
     }
@@ -211,10 +233,12 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
     guard let tag = DownloadTaskTag(task.taskDescription) else { return }
     let file = saved.update { $0.removeValue(forKey: task.taskIdentifier) }
     let status = (task.response as? HTTPURLResponse)?.statusCode
+    let saveError = saveErrors.update { $0.removeValue(forKey: task.taskIdentifier) }
     let nsError = error as NSError?
     let resumeData = nsError?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
-    let cancelled = (error as? URLError)?.code == .cancelled
-    let result = DownloadTaskResult(tag: tag, taskIdentifier: task.taskIdentifier, savedFile: file, status: status, error: error, resumeData: resumeData, cancelled: cancelled)
+    // A part stopped by didWriteData is a failure, not a cancel.
+    let cancelled = saveError == nil && (error as? URLError)?.code == .cancelled
+    let result = DownloadTaskResult(tag: tag, taskIdentifier: task.taskIdentifier, savedFile: file, status: status, error: saveError ?? error, resumeData: resumeData, cancelled: cancelled)
     Task { @MainActor in
       DownloadCenter.shared.fileTaskCompleted(result)
     }

@@ -5,7 +5,8 @@ import UIKit
 
 /// Offline downloads (desktop: common/modules/downloads/downloads.js + electron/src/main/downloads/manager.js).
 /// A fresh stream is resolved with the extensions each time a download starts (source links expire). Direct files
-/// use a background URLSession download task (resumable); clear HLS uses AVAssetDownloadURLSession with the variant
+/// use background URLSession download tasks (byte range parts, DownloadParts, so a failure or a fresh link continues
+/// where it stopped; one task when the server doesn't support Range); clear HLS uses AVAssetDownloadURLSession with the variant
 /// of the Download Quality setting; AES-128 HLS (keys AVFoundation does not keep offline) is saved segment by
 /// segment and played through the loopback server. Subtitles, cover and metadata are saved in the item folder.
 @MainActor
@@ -23,6 +24,8 @@ final class DownloadCenter {
   /// created at once slow the session down). The rest start together when the app goes to the background, so
   /// the system keeps downloading while the app is suspended.
   private static let segmentWindow = 24
+  /// Same for the parts of a direct file (big requests, and file hosts often limit the connections).
+  private static let partWindow = 3
 
   /// Every download, oldest first.
   private(set) var items: [DownloadItem] = []
@@ -38,6 +41,11 @@ final class DownloadCenter {
   @ObservationIgnored private var preparing: [String: UUID] = [:]
   @ObservationIgnored private var fileTasks: [String: URLSessionDownloadTask] = [:]
   @ObservationIgnored private var segmentTasks: [String: [Int: URLSessionDownloadTask]] = [:]
+  /// Bytes received by the running part tasks (by task identifier), and size of the parts already saved.
+  @ObservationIgnored private var partWritten: [String: [Int: Int64]] = [:]
+  @ObservationIgnored private var partSaved: [String: Int64] = [:]
+  /// Parts being joined into the video.
+  @ObservationIgnored private var joinTasks: [String: Task<Void, Error>] = [:]
   @ObservationIgnored private var assetTasks: [String: AVAssetDownloadTask] = [:]
   @ObservationIgnored private var segmentFailures: [String: Int] = [:]
   /// Request headers of the segment downloads of each item (to retry a segment).
@@ -154,7 +162,7 @@ final class DownloadCenter {
     for item in items where item.status.isRunning {
       let hasTasks = fileTasks[item.id] != nil || !(segmentTasks[item.id]?.isEmpty ?? true) || assetTasks[item.id] != nil
       if !hasTasks {
-        if item.kind == .hlsFiles, isComplete(item.id) {
+        if item.kind == .hlsFiles || parts(item.id) != nil, isComplete(item.id) {
           finishFiles(item.id)
         } else {
           update(item.id) { $0.status = .queued }
@@ -385,6 +393,11 @@ final class DownloadCenter {
     segmentPending.removeValue(forKey: id)
     segmentURLs.removeValue(forKey: id)
     segmentHeaders.removeValue(forKey: id)
+    partWritten.removeValue(forKey: id)
+    partSaved.removeValue(forKey: id)
+    joinTasks.removeValue(forKey: id)?.cancel()
+    // The running parts are lost: the row shows what is saved.
+    if parts(id) != nil { refreshPartProgress(id) }
   }
 
   private func storeResumeData(_ id: String, _ data: Data?) {
@@ -583,7 +596,8 @@ final class DownloadCenter {
   // MARK: - Transfer
 
   private enum StreamKind {
-    case file
+    /// `size` is known only when the server supports Range requests.
+    case file(size: Int64?, fileExtension: String)
     case hls(text: String, url: URL)
   }
 
@@ -624,7 +638,8 @@ final class DownloadCenter {
     if Self.isMatroska(url: response.url ?? url, mimeType: mime, head: head) {
       throw DownloadFailure("This server sends an MKV / WebM video, a format iPhone and iPad can't play. Pick another server or source.", final: true)
     }
-    return .file
+    let size = status == 206 ? DownloadParts.total(contentRange: http?.value(forHTTPHeaderField: "Content-Range")) : nil
+    return .file(size: size, fileExtension: DownloadNaming.videoExtension(url: response.url ?? url, mimeType: response.mimeType))
   }
 
   /// Matroska / WebM file: the EBML header (1A 45 DF A3) both formats start with, the MIME type, or the
@@ -654,15 +669,66 @@ final class DownloadCenter {
     let kind = try await classify(stream)
     guard isCurrent() else { throw DownloadSuperseded() }
     switch kind {
-    case .file:
-      startFile(id, stream: stream)
+    case .file(let size, let fileExtension):
+      // Resume data (paused by an older version, or a server without Range) belongs to the single task.
+      if let size, size > DownloadParts.defaultPartSize, let item = self.item(id), !item.preferWholeFile, !item.hasResumeData {
+        try startParts(id, stream: stream, size: size, fileExtension: fileExtension)
+      } else {
+        startFile(id, stream: stream)
+      }
     case .hls(let text, let url):
+      // Parts of a direct file from another server.
+      if parts(id) != nil { DownloadParts.removeParts(in: DownloadStorage.folder(id)) }
       try await startHLS(id, stream: stream, text: text, url: url, isCurrent: isCurrent)
     }
   }
 
+  /// Parts of a direct file saved in parts, nil for any other download.
+  private func parts(_ id: String) -> DownloadParts? {
+    guard let item = self.item(id), item.kind == .file, let total = item.partedSize, let partSize = item.partSize, partSize > 0,
+          let file = item.mediaFile else { return nil }
+    return DownloadParts(folder: DownloadStorage.folder(id), total: total, partSize: partSize, videoFile: file)
+  }
+
+  /// Downloads the missing parts of a direct file (see DownloadParts) with the segment tasks.
+  private func startParts(_ id: String, stream: ResolvedStream, size: Int64, fileExtension: String) throws {
+    guard let session = fileSession else { return }
+    let folder = try DownloadStorage.ensureFolder(id)
+    if parts(id)?.total != size {
+      // First start, or the fresh link serves another file: the saved parts don't match.
+      DownloadParts.removeParts(in: folder)
+      update(id) {
+        $0.kind = .file
+        $0.mediaFile = "video.\(fileExtension)"
+        $0.partedSize = size
+        $0.partSize = DownloadParts.defaultPartSize
+      }
+    }
+    guard let missing = parts(id)?.missing() else { return }
+    partWritten.removeValue(forKey: id)
+    partSaved.removeValue(forKey: id)
+    refreshPartProgress(id)
+    save()
+    if missing.isEmpty {
+      finishFiles(id)
+      return
+    }
+    segmentHeaders[id] = stream.headers
+    segmentURLs[id] = Dictionary(uniqueKeysWithValues: missing.map { ($0.file, (url: stream.url, range: Optional($0.range))) })
+    segmentPending[id] = missing.map { HLSResource(kind: .segment, url: stream.url, file: $0.file, range: $0.range) }
+    startPendingSegments(id, session: session, all: UIApplication.shared.applicationState == .background)
+  }
+
   private func startFile(_ id: String, stream: ResolvedStream) {
     guard let session = fileSession else { return }
+    if parts(id) != nil {
+      DownloadParts.removeParts(in: DownloadStorage.folder(id))
+      update(id) {
+        $0.partedSize = nil
+        $0.partSize = nil
+        $0.mediaFile = nil
+      }
+    }
     var task: URLSessionDownloadTask?
     let resumeURL = DownloadStorage.folder(id).appendingPathComponent("resume.data")
     if item(id)?.hasResumeData == true, let data = try? Data(contentsOf: resumeURL) {
@@ -875,7 +941,8 @@ final class DownloadCenter {
     guard var pending = segmentPending[id], !pending.isEmpty else { return }
     let headers = segmentHeaders[id] ?? [:]
     let running = segmentTasks[id]?.count ?? 0
-    let count = all ? pending.count : min(max(Self.segmentWindow - running, 0), pending.count)
+    let window = parts(id) != nil ? Self.partWindow : Self.segmentWindow
+    let count = all ? pending.count : min(max(window - running, 0), pending.count)
     guard count > 0 else { return }
     for resource in pending.prefix(count) {
       let task = segmentTask(session, id: id, file: resource.file, url: resource.url, range: resource.range, headers: headers)
@@ -912,6 +979,24 @@ final class DownloadCenter {
       items[index].totalBytes = max(expected, 0)
       items[index].progress = expected > 0 ? min(Double(written) / Double(expected), 0.999) : 0
     }
+  }
+
+  func partProgress(id: String, taskIdentifier: Int, written: Int64) {
+    // Not a late answer of a finished or cancelled part.
+    guard item(id)?.status == .downloading, segmentTasks[id]?[taskIdentifier] != nil else { return }
+    partWritten[id, default: [:]][taskIdentifier] = written
+    refreshPartProgress(id)
+  }
+
+  /// Bytes and progress of a file saved in parts: the saved parts plus the running ones.
+  private func refreshPartProgress(_ id: String) {
+    guard let parts = parts(id), let index = items.firstIndex(where: { $0.id == id }) else { return }
+    let saved = partSaved[id] ?? (parts.total - parts.missing().reduce(0) { $0 + $1.size })
+    partSaved[id] = saved
+    let bytes = min(saved + (partWritten[id]?.values.reduce(0, +) ?? 0), parts.total)
+    items[index].bytes = bytes
+    items[index].totalBytes = parts.total
+    items[index].progress = min(Double(bytes) / Double(parts.total), 0.999)
   }
 
   func fileTaskCompleted(_ result: DownloadTaskResult) {
@@ -961,6 +1046,7 @@ final class DownloadCenter {
     }
     // HLS segment / key / init segment.
     let known = segmentTasks[id]?.removeValue(forKey: result.taskIdentifier) != nil
+    partWritten[id]?.removeValue(forKey: result.taskIdentifier)
     // A late answer of an older run while a new run prepares: the new run lists the segments again.
     if !known && preparing[id] != nil { return }
     if result.cancelled {
@@ -979,7 +1065,12 @@ final class DownloadCenter {
       }
       segmentFailures.removeValue(forKey: failureKey)
       let size = DownloadStorage.size(of: path)
-      if let index = items.firstIndex(where: { $0.id == id }) {
+      if parts(id) != nil {
+        partSaved.removeValue(forKey: id)
+        refreshPartProgress(id)
+        // The link works: a later failure gets all its retries again (each one continues from the saved parts).
+        update(id) { $0.attempts = 0 }
+      } else if let index = items.firstIndex(where: { $0.id == id }) {
         let done = (items[index].segmentsDone ?? 0) + 1
         let total = max(items[index].segmentsTotal ?? 1, 1)
         items[index].segmentsDone = done
@@ -993,6 +1084,20 @@ final class DownloadCenter {
         startPendingSegments(id, session: session, all: UIApplication.shared.applicationState == .background)
       }
     } else {
+      let isPart = DownloadParts.isPart(result.tag.file)
+      if isPart, result.error is DownloadRangeIgnored {
+        // Range worked on the first bytes but not here: the whole file with one task.
+        cancelSegments(id)
+        update(id) { $0.preferWholeFile = true }
+        failed(id, DownloadRangeIgnored())
+        return
+      }
+      if isPart, [429, 503, 509].contains(result.status ?? 0), !(segmentTasks[id]?.isEmpty ?? true),
+         let entry = segmentURLs[id]?[result.tag.file] {
+        // The host limits the connections: this part waits until a running one is done.
+        segmentPending[id, default: []].append(HLSResource(kind: .segment, url: entry.url, file: result.tag.file, range: entry.range))
+        return
+      }
       let failures = (segmentFailures[failureKey] ?? 0) + 1
       segmentFailures[failureKey] = failures
       let status = result.status ?? 0
@@ -1076,6 +1181,7 @@ final class DownloadCenter {
   // MARK: - Completion
 
   private func isComplete(_ id: String) -> Bool {
+    if let parts = parts(id) { return parts.missing().isEmpty }
     guard let urls = segmentURLs[id], !urls.isEmpty else {
       return item(id)?.segmentsDone != nil && item(id)?.segmentsDone == item(id)?.segmentsTotal
     }
@@ -1087,8 +1193,36 @@ final class DownloadCenter {
     segmentPending.removeValue(forKey: id)
     segmentURLs.removeValue(forKey: id)
     segmentHeaders.removeValue(forKey: id)
+    if let parts = parts(id) {
+      joinParts(id, parts)
+      return
+    }
     update(id) { $0.mediaFile = "index.m3u8" }
     complete(id)
+  }
+
+  /// Every part is saved: joined off the main thread, then the download is complete. Interrupted (app closed), it
+  /// goes on at the next launch (reconnectedSession).
+  private func joinParts(_ id: String, _ parts: DownloadParts) {
+    guard joinTasks[id] == nil else { return }
+    partWritten.removeValue(forKey: id)
+    partSaved.removeValue(forKey: id)
+    update(id) { $0.status = .downloading }
+    let task = Task.detached(priority: .userInitiated) { try parts.join() }
+    joinTasks[id] = task
+    let background = DownloadBackgroundTask()
+    background.begin("Tsumi download \(id)")
+    Task { @MainActor in
+      defer { background.end() }
+      let result = await task.result
+      // Paused or removed meanwhile (cancelSegments).
+      guard self.joinTasks[id] == task else { return }
+      self.joinTasks.removeValue(forKey: id)
+      switch result {
+      case .success: self.complete(id)
+      case .failure(let error): self.failed(id, error)
+      }
+    }
   }
 
   private func complete(_ id: String) {

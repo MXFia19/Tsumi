@@ -21,7 +21,7 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 |---|---|---|---|
 | Fresh stream at download start (same extension / search result / server, never another episode) | DL `resolveFreshStream` | `DownloadResolver.resolve` (PlaybackResolver strict) | done |
 | Player stream used only when a fresh resolution fails (< 15 min) | MGR `freshSeed` | `DownloadCenter.resolve` (`seed`) | done |
-| Direct file, resumable | Range requests, resumed after pause / quit | background URLSession download task, resume data | done |
+| Direct file, resumable | Range requests, resumed after pause / quit | background URLSession download tasks: 16 MB Range parts joined at the end (`DownloadParts`), so a failure or a fresh link keeps what is saved; one task with resume data when the server has no Range support | done |
 | HLS quality (Download Quality setting) | variant picked by HLS `pickVariant` | same pick (`DownloadHLS.pickVariant`), AVAssetDownloadTask min bitrate | done |
 | HLS with AES-128 keys / init segments / byte ranges | segments + keys + local playlist | segment-by-segment download + loopback server (AVFoundation does not keep AES-128 keys offline) | done |
 | Clear HLS | segments + local playlist (hls.js) | AVAssetDownloadURLSession (.movpkg), headers via AVURLAsset options; falls back to segments if it fails | done |
