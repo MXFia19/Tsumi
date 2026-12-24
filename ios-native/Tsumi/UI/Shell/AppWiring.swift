@@ -239,6 +239,8 @@ enum ShellLifecycle {
     switch phase {
     case .active:
       AppLogSession.onScreen(true)
+      // Downloads that waited for the app (DownloadCenter.needsAppOpen).
+      DownloadCenter.shared.pump()
       // Reconnects the Watch Together trackers dropped while suspended.
       WatchTogetherClient.shared.appBecameActive()
       // Same for the Discord connection (rich presence).

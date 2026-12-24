@@ -31,6 +31,13 @@ struct DownloadsView: View {
             .foregroundStyle(.secondary)
         }
       }
+      if center.needsAppOpen && !pending.isEmpty {
+        Section {
+          Label("Keep Tsumi open: iOS doesn't let this install download in the background. The screen stays on while this page is open.", systemImage: "iphone")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+      }
       if items.isEmpty {
         Section {
           VStack(alignment: .leading, spacing: 6) {
@@ -92,6 +99,11 @@ struct DownloadsView: View {
     .navigationTitle("Downloads")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { DownloadCenter.shared.start() }
+    // The device locking itself would stop the downloads.
+    .onChange(of: center.needsAppOpen && items.contains { $0.status.isRunning }, initial: true) { _, keepsOn in
+      UIApplication.shared.isIdleTimerDisabled = keepsOn
+    }
+    .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     .confirmationDialog(
       "Delete this episode?",
       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),

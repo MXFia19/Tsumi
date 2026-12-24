@@ -16,6 +16,8 @@ final class DownloadCenter {
 
   static let fileSessionID = "org.tsumi.app.downloads.files"
   static let assetSessionID = "org.tsumi.app.downloads.hls"
+  /// Version of the app whose background session gave unreadable files (see leaveBackgroundSession).
+  private static let foregroundKey = "tsumi.downloads.foregroundSession"
   /// A stream resolved by the player is used when a fresh resolution fails and it is younger than this.
   private static let seedMaxAge: TimeInterval = 15 * 60
   private static let autoRetries = 2
@@ -32,6 +34,8 @@ final class DownloadCenter {
 
   @ObservationIgnored private let delegate = DownloadSessionDelegate()
   @ObservationIgnored private var fileSession: URLSession?
+  /// The files are downloaded by the app itself, not by the system: only while Tsumi is open.
+  private(set) var needsAppOpen = false
   @ObservationIgnored private var assetSession: AVAssetDownloadURLSession?
   @ObservationIgnored private var started = false
   /// Both background sessions reported their running tasks (pump waits for it).
@@ -80,6 +84,7 @@ final class DownloadCenter {
     files.httpMaximumConnectionsPerHost = 4
     let fileSession = URLSession(configuration: files, delegate: delegate, delegateQueue: nil)
     self.fileSession = fileSession
+    if UserDefaults.standard.string(forKey: Self.foregroundKey) == ShellAppInfo.version { useForegroundSession() }
     let assets = URLSessionConfiguration.background(withIdentifier: Self.assetSessionID)
     assets.sessionSendsLaunchEvents = true
     assets.isDiscretionary = false
@@ -107,6 +112,27 @@ final class DownloadCenter {
     }
   }
 
+  private func useForegroundSession() {
+    let configuration = URLSessionConfiguration.default
+    configuration.httpMaximumConnectionsPerHost = 4
+    configuration.urlCache = nil
+    fileSession = URLSession(configuration: configuration, delegate: DownloadSessionDelegate(), delegateQueue: nil)
+    needsAppOpen = true
+  }
+
+  /// The background session finishes its transfers but the app can't read their files: every download would fail once
+  /// complete. The app downloads by itself from now on, which stops while it is closed or in the background.
+  private func leaveBackgroundSession(_ error: Error) {
+    guard !needsAppOpen else { return }
+    AppLog.failure(.downloads, "The background downloads of iOS don't work on this install, the app downloads by itself", error)
+    UserDefaults.standard.set(ShellAppInfo.version, forKey: Self.foregroundKey)
+    useForegroundSession()
+    ServiceMessages.shared.post(.warning, "Keep Tsumi open to download", "iOS doesn't let this install download in the background.")
+  }
+
+  /// In the background without the background session: a transfer started now would be cut by iOS.
+  private var waitsForApp: Bool { needsAppOpen && UIApplication.shared.applicationState == .background }
+
   /// Starts the queued downloads when the connection comes back.
   private func observeConnection() {
     withObservationTracking {
@@ -122,7 +148,7 @@ final class DownloadCenter {
 
   private func reattach(fileTasks tasks: [URLSessionDownloadTask]) {
     for task in tasks {
-      guard let tag = DownloadTaskTag(task.taskDescription), let item = self.item(tag.id), item.status != .completed, item.status != .paused else {
+      guard !needsAppOpen, let tag = DownloadTaskTag(task.taskDescription), let item = self.item(tag.id), item.status != .completed, item.status != .paused else {
         ownFileCancels.insert(task.taskIdentifier)
         task.cancel()
         continue
@@ -415,7 +441,7 @@ final class DownloadCenter {
   func pump() {
     guard started, reconnected >= 2 else { return }
     // Offline: the queue waits (a resolution would fail and use up the retries); see observeConnection.
-    guard !ShellConnectionMonitor.shared.isOffline else { return }
+    guard !ShellConnectionMonitor.shared.isOffline, !waitsForApp else { return }
     var free = maxConcurrent - items.filter { $0.status.isRunning }.count
     guard free > 0 else { return }
     for item in items where item.status == .queued {
@@ -470,8 +496,18 @@ final class DownloadCenter {
   private func failed(_ id: String, _ error: Error) {
     guard let item = self.item(id), item.status != .paused else { return }
     AppLog.failure(.downloads, "\(id): failed at \(DownloadNaming.bytes(item.bytes)) of \(DownloadNaming.bytes(item.totalBytes)) (attempt \(item.attempts + 1))", error)
-    if ShellConnectionMonitor.shared.isOffline {
-      // Connection lost: continue once it is back (pump runs again then).
+    if error is DownloadFileUnreadable, !needsAppOpen {
+      leaveBackgroundSession(error)
+      update(id) {
+        $0.status = .queued
+        $0.error = nil
+        $0.hasResumeData = false
+      }
+      pump()
+      return
+    }
+    if ShellConnectionMonitor.shared.isOffline || waitsForApp {
+      // Connection lost, or app in the background: continue once it is back (pump runs again then).
       update(id) {
         $0.status = .queued
         $0.error = nil
@@ -949,7 +985,7 @@ final class DownloadCenter {
     let headers = segmentHeaders[id] ?? [:]
     let running = segmentTasks[id]?.count ?? 0
     let window = parts(id) != nil ? Self.partWindow : Self.segmentWindow
-    let count = all ? pending.count : min(max(window - running, 0), pending.count)
+    let count = all && !needsAppOpen ? pending.count : min(max(window - running, 0), pending.count)
     guard count > 0 else { return }
     for resource in pending.prefix(count) {
       let task = segmentTask(session, id: id, file: resource.file, url: resource.url, range: resource.range, headers: headers)
@@ -1099,6 +1135,12 @@ final class DownloadCenter {
         failed(id, DownloadRangeIgnored())
         return
       }
+      if result.error is DownloadFileUnreadable || waitsForApp {
+        // The same would happen to every other segment.
+        cancelSegments(id)
+        failed(id, result.error ?? DownloadFailure("The download stopped in the background."))
+        return
+      }
       if isPart, [429, 503, 509].contains(result.status ?? 0), !(segmentTasks[id]?.isEmpty ?? true),
          let entry = segmentURLs[id]?[result.tag.file] {
         // The host limits the connections: this part waits until a running one is done.
@@ -1118,6 +1160,8 @@ final class DownloadCenter {
       }
       segmentFailures.removeValue(forKey: failureKey)
       cancelSegments(id)
+      // The server cuts its parts its own way: the whole file with one task.
+      if result.error is DownloadPartMismatch { update(id) { $0.preferWholeFile = true } }
       failed(id, status >= 400 ? DownloadFailure(DownloadNaming.httpMessage(status)) : (result.error ?? DownloadFailure("A segment could not be downloaded.")))
       return
     }

@@ -65,7 +65,7 @@ enum AppLogScrubber {
     try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
   }
 
-  private static let links = regex(#"\b(?:https?|wss?)://[^\s"'<>\\`]+"#)
+  private static let links = regex(#"\b(?:https?|wss?)://[^\s"'<>\\`]*[^\s"'<>\\`:.,;)\]]"#)
   private static let privateLinks = regex(#"\b(?:magnet:|tsumi:|stremio:)[^\s"'<>\\`]+"#)
   private static let bearer = regex(#"\bbearer\s+[\w\-.~+/=]+"#)
   private static let keyValues = regex(#"((?:token|api[_-]?key|password|passwd|pwd|secret|authorization|cookie|credential)"?\s*[=:]\s*"?)[^\s"&,;}]+"#)

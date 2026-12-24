@@ -108,6 +108,20 @@ struct DownloadParts {
   }
 }
 
+/// The part has another size than the one asked.
+struct DownloadPartMismatch: LocalizedError {
+  var received: Int64
+  var expected: Int64
+  var errorDescription: String? { "The server sent \(received) bytes instead of \(expected) for a part of the video." }
+}
+
+/// iOS finished the transfer but the app can't read the file it hands over (background sessions of some sideloaded
+/// installs): the downloads go on in a session of the app itself (DownloadCenter.leaveBackgroundSession).
+struct DownloadFileUnreadable: LocalizedError {
+  var reason: String
+  var errorDescription: String? { "iOS did not give the downloaded file to the app (\(reason))." }
+}
+
 /// The server answered a part request with something else than this part.
 struct DownloadRangeIgnored: LocalizedError {
   var errorDescription: String? { "The server does not support resuming downloads." }

@@ -173,11 +173,12 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
     // Removed (cancelled) download: the file is dropped instead of recreating the folder.
     guard let folder = DownloadStorage.existingFolder(tag.id) else { return }
     do {
+      let received = try Self.readableSize(location)
       let destination = folder.appendingPathComponent(file)
       if DownloadParts.isPart(file), let range = tag.range {
-        let size = ((try? FileManager.default.attributesOfItem(atPath: location.path))?[.size] as? NSNumber)?.int64Value
         guard status == 206 else { throw DownloadRangeIgnored() }
-        guard size == range.upperBound - range.lowerBound + 1 else { throw DownloadFailure("The server sent an incomplete part of the video.") }
+        let expected = range.upperBound - range.lowerBound + 1
+        guard received == expected else { throw DownloadPartMismatch(received: received, expected: expected) }
       }
       if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
       if let range = tag.range, status == 200 {
@@ -187,12 +188,35 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
         let lower = min(Int(range.lowerBound), upper)
         try data.subdata(in: lower..<upper).write(to: destination)
       } else {
-        try FileManager.default.moveItem(at: location, to: destination)
+        do {
+          try FileManager.default.moveItem(at: location, to: destination)
+        } catch {
+          AppLog.failure(.downloads, "Moving a finished file, copied instead", error, level: .warning)
+          do {
+            try FileManager.default.copyItem(at: location, to: destination)
+          } catch {
+            // Not a problem of the session.
+            if (error as NSError).code == NSFileWriteOutOfSpaceError { throw error }
+            throw DownloadFileUnreadable(reason: AppLog.describe(error))
+          }
+        }
       }
       saved.update { $0[downloadTask.taskIdentifier] = file }
     } catch {
       // Reported as a failure in didCompleteWithError (no saved file).
       saveErrors.update { $0[downloadTask.taskIdentifier] = error }
+    }
+  }
+
+  /// Size of a finished temporary file, read by opening it (what counts is that the app has access to it).
+  private static func readableSize(_ url: URL) throws -> Int64 {
+    do {
+      let handle = try FileHandle(forReadingFrom: url)
+      defer { try? handle.close() }
+      return Int64(try handle.seekToEnd())
+    } catch {
+      let exists = FileManager.default.fileExists(atPath: url.path)
+      throw DownloadFileUnreadable(reason: "\(exists ? "no access" : "missing"), \(AppLog.describe(error))")
     }
   }
 

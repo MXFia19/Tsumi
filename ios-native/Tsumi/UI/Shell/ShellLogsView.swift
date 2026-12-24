@@ -1,27 +1,47 @@
-import CoreTransferable
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 // Settings > App > Logs: what the app logged (Core/AppLog.swift), exported or reset like "Log Output" of AppTab.svelte.
 
-/// The log as a file for the share sheet, with the app and device it comes from.
-struct ShellLogFile: Transferable {
-  static var transferRepresentation: some TransferRepresentation {
-    FileRepresentation(exportedContentType: .plainText) { (_: ShellLogFile) in
-      SentTransferredFile(try await ShellLogFile.write())
-    }
+/// The log as a file, with the app and device it comes from.
+enum ShellLogFile {
+  static func text() async -> String {
+    let header = await MainActor.run { "Tsumi \(ShellAppInfo.versionLine), \(AppLogSession.model)\n\n" }
+    return header + (await AppLog.store.text())
   }
 
-  private static func write() async throws -> URL {
-    let header = await MainActor.run { "Tsumi \(ShellAppInfo.versionLine), \(AppLogSession.model)\n\n" }
-    let text = await AppLog.store.text()
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-    try Data((header + text).utf8).write(to: url, options: .atomic)
+  static func write() async throws -> URL {
+    let content = await text()
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("tsumi-logs.txt")
+    try Data(content.utf8).write(to: url, options: .atomic)
     return url
   }
+}
 
-  static let fileName = "tsumi-logs.txt"
+/// System screens for a file that already exists. ShareLink with a file written on demand opened nothing on a
+/// sideloaded install.
+@MainActor
+enum ShellFileExport {
+  static func saveToFiles(_ url: URL) {
+    present(UIDocumentPickerViewController(forExporting: [url], asCopy: true))
+  }
+
+  static func share(_ url: URL) {
+    present(UIActivityViewController(activityItems: [url], applicationActivities: nil))
+  }
+
+  private static func present(_ controller: UIViewController) {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let windows = scenes.flatMap(\.windows)
+    guard var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController else { return }
+    while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+    // iPad: the share sheet is a popover and needs an anchor.
+    if let popover = controller.popoverPresentationController {
+      popover.sourceView = top.view
+      popover.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
+    }
+    top.present(controller, animated: true)
+  }
 }
 
 @MainActor
@@ -74,7 +94,13 @@ struct ShellLogsView: View {
           Label("Reset Logs", systemImage: "trash")
         }
         .disabled(lines.isEmpty)
-        ShareLink(item: ShellLogFile(), preview: SharePreview(ShellLogFile.fileName)) {
+        Menu {
+          Button("Save to Files", systemImage: "folder") { export(ShellFileExport.saveToFiles) }
+          Button("Share", systemImage: "square.and.arrow.up") { export(ShellFileExport.share) }
+          Button("Copy", systemImage: "doc.on.doc") {
+            Task { @MainActor in ShellClipboard.copy(await ShellLogFile.text(), detail: "logs") }
+          }
+        } label: {
           Label("Export Logs", systemImage: "square.and.arrow.up")
         }
         .disabled(lines.isEmpty)
@@ -88,6 +114,19 @@ struct ShellLogsView: View {
         }
       }
       Button("Cancel", role: .cancel) {}
+    }
+  }
+
+  private func export(_ open: @escaping @MainActor (URL) -> Void) {
+    Task { @MainActor in
+      do {
+        let url = try await ShellLogFile.write()
+        // The menu closes first: nothing can be presented over it.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        open(url)
+      } catch {
+        ServiceMessages.shared.post(.error, "Could not export the logs", error.localizedDescription)
+      }
     }
   }
 
