@@ -98,6 +98,15 @@ struct SettingsValues: Codable, Equatable {
   var downloadWifiOnly = true        // no transfer on mobile data or a personal hotspot
   var downloadCleanup = "never"      // never | watched | keep3: downloaded episodes deleted once watched
 
+  // Subtitle appearance and streaming quality (iOS only: PlayerSubtitleStyle, PlayerQualityLimit)
+  var subtitleSize = "100"           // percent
+  var subtitleColor = "white"        // white | yellow | cyan | green
+  var subtitleBackground = "none"    // none | half | solid
+  var subtitleHeight = "0"           // raise of the bottom lines, percent of the video height
+  var subtitleOverrideStyled = false // also the dialogue of styled (ASS) subtitles
+  var streamQuality = "auto"         // auto | 1080 | 720 | 480 | 360: highest HLS variant
+  var streamQualityMobile = "same"   // same | 1080 | 720 | 480 | 360: on mobile data
+
   // Extensions (managed by the extension manager)
   var defaultExtension: String?
   var starredExtension: String?
@@ -122,6 +131,8 @@ struct SettingsValues: Codable, Equatable {
     case queryComplexity, defaultExtension, starredExtension
     case downloadQuality, downloadMaxConcurrent, downloadAsk, downloadWifiOnly, downloadCleanup
     case extensionFallback, extensionOrder
+    case subtitleSize, subtitleColor, subtitleBackground, subtitleHeight, subtitleOverrideStyled
+    case streamQuality, streamQualityMobile
   }
 
   /// releasesNotify value of the Svelte app for "Not on List".
@@ -146,7 +157,9 @@ struct SettingsValues: Codable, Equatable {
       .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows, .homeForYouRows,
       .queryComplexity, .defaultExtension, .starredExtension,
       .downloadQuality, .downloadMaxConcurrent, .downloadAsk, .downloadWifiOnly, .downloadCleanup,
-      .extensionFallback, .extensionOrder
+      .extensionFallback, .extensionOrder,
+      .subtitleSize, .subtitleColor, .subtitleBackground, .subtitleHeight, .subtitleOverrideStyled,
+      .streamQuality, .streamQualityMobile
     ]
     return keys.map { $0.stringValue }
   }
@@ -254,6 +267,14 @@ extension SettingsValues {
     starredExtension = container.settingsValue(String.self, .starredExtension)
     extensionFallback = container.svcLossyBool(.extensionFallback) ?? extensionFallback
     extensionOrder = container.settingsValue([String].self, .extensionOrder) ?? []
+
+    if let size = container.settingsValue(String.self, .subtitleSize), ["75", "100", "125", "150", "200"].contains(size) { subtitleSize = size }
+    if let color = container.settingsValue(String.self, .subtitleColor), ["white", "yellow", "cyan", "green"].contains(color) { subtitleColor = color }
+    if let box = container.settingsValue(String.self, .subtitleBackground), ["none", "half", "solid"].contains(box) { subtitleBackground = box }
+    if let height = container.settingsValue(String.self, .subtitleHeight), ["0", "5", "10", "20"].contains(height) { subtitleHeight = height }
+    subtitleOverrideStyled = container.svcLossyBool(.subtitleOverrideStyled) ?? subtitleOverrideStyled
+    if let quality = container.settingsValue(String.self, .streamQuality), ["auto", "1080", "720", "480", "360"].contains(quality) { streamQuality = quality }
+    if let quality = container.settingsValue(String.self, .streamQualityMobile), ["same", "1080", "720", "480", "360"].contains(quality) { streamQualityMobile = quality }
   }
 }
 

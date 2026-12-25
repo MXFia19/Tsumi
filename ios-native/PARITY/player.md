@@ -276,3 +276,8 @@ L13 (2.28), L14 (2.29), L15 (7.21), L17 (4.16), L18 (4.17), the PiP restore devi
   `application(_:supportedInterfaceOrientationsFor:)`.
 - Settings screen: bind "Auto Picture in Picture" to `PlayerPreferences.autoPictureInPicture`; "Reset" calls
   `PlayerPreferences.resetAll()` (auto PiP, last subtitle per media, playback rate, old chapter source key).
+
+## iOS only
+
+- **Subtitle appearance** (`subtitleSize`, `subtitleColor`, `subtitleBackground`, `subtitleHeight`, `subtitleOverrideStyled`): `PlayerSubtitleStyle`, for external subtitles, and through `AVTextStyleRule` for those of the stream.
+- **Streaming quality limit** (`streamQuality`, `streamQualityMobile`): `PlayerQualityLimit`, HLS variants only.

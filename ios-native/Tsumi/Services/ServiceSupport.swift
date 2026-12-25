@@ -760,6 +760,8 @@ final class ServiceMessages {
     var date: Date
     /// Label of the toast's action button (sonner `action`), nil without one.
     var actionLabel: String? = nil
+    /// What the toast is about: a newer one with the same topic replaces it ("Undo" of the same title).
+    var topic: String? = nil
   }
 
   private(set) var messages: [Message] = []
@@ -777,8 +779,9 @@ final class ServiceMessages {
   }
 
   /// Toast with an action button (sonner `action: { label, onClick }`): the button runs `action` and closes it.
-  func post(_ kind: Kind, _ title: String, _ detail: String = "", actionLabel: String, action: @escaping @MainActor () -> Void) {
-    guard let id = append(kind, title, detail, actionLabel: actionLabel) else { return }
+  func post(_ kind: Kind, _ title: String, _ detail: String = "", actionLabel: String, topic: String? = nil, action: @escaping @MainActor () -> Void) {
+    if let topic { dismiss(topic: topic) }
+    guard let id = append(kind, title, detail, actionLabel: actionLabel, topic: topic) else { return }
     actions[id] = action
   }
 
@@ -791,7 +794,7 @@ final class ServiceMessages {
 
   /// Id of the toast added, nil when the setting hides it.
   @discardableResult
-  private func append(_ kind: Kind, _ title: String, _ detail: String, actionLabel: String?) -> UUID? {
+  private func append(_ kind: Kind, _ title: String, _ detail: String, actionLabel: String?, topic: String? = nil) -> UUID? {
     let level: AppLog.Level = kind == .error ? .error : kind == .warning ? .warning : .info
     AppLog.store.add(level, .message, detail.isEmpty ? title : "\(title): \(detail)")
     let setting = AppSettings.shared.values.toasts
@@ -804,7 +807,7 @@ final class ServiceMessages {
     }
     if !allowed { return nil }
     let id = UUID()
-    messages.append(Message(id: id, kind: kind, title: title, detail: detail, date: Date(), actionLabel: actionLabel))
+    messages.append(Message(id: id, kind: kind, title: title, detail: detail, date: Date(), actionLabel: actionLabel, topic: topic))
     if messages.count > 20 {
       messages.removeFirst(messages.count - 20)
       let kept = Set(messages.map(\.id))
@@ -816,6 +819,11 @@ final class ServiceMessages {
   func dismiss(_ id: UUID) {
     messages.removeAll { $0.id == id }
     actions[id] = nil
+  }
+
+  /// Closes the toasts of a topic: their button no longer matches the current state.
+  func dismiss(topic: String) {
+    for message in messages where message.topic == topic { dismiss(message.id) }
   }
 
   func clear() {

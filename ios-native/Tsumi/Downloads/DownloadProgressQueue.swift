@@ -5,19 +5,18 @@ import Observation
 struct PendingListUpdate: Identifiable, Hashable {
   var id: String
   var title: String
-  var episode: Int
+  /// "Episode 5", "Watching, episode 5", "Removed from the list".
+  var detail: String
   var date: Date
-  /// Failed sends so far.
-  var attempts: Int
 }
 
-/// List progress made offline (downloaded episodes), or whose update failed: MediaListService.updateAfterWatching is
-/// kept until the connection is back, then sent in order (desktop: updateEntryOrQueue in
-/// common/modules/downloads/downloads.js). An entry only leaves the queue once it was sent (or after
-/// `maxAttempts` failed sends, with an error toast).
+/// Changes of the AniList / MyAnimeList list that could not be sent (no connection, server down, expired session):
+/// episodes watched, and changes of the user (list editor, episode list, undo). They show at once on this device, wait
+/// here, and are sent in order when the connection is back, without anything to do. The movies and shows of TMDB have
+/// their own queue (LibrarySync), as the scrobbles of anime (ScrobbleQueue).
 ///
-/// Each entry belongs to the account that watched the episode: it is only sent while that account is the current
-/// one (after a profile switch it waits until the account is back), and it is dropped when that account signs out.
+/// Each entry belongs to the account that made it: it is only sent while that account is the current one (after a
+/// profile switch it waits until the account is back), and it is dropped when that account signs out.
 ///
 /// UI: `pendingCount` / `pending` (observable, the current account's updates), `retryPending()` and
 /// `discardPending()`.
@@ -28,19 +27,24 @@ final class DownloadProgressQueue {
 
   private struct Entry: Codable {
     var media: Media
+    /// Episode watched, or the progress of `edit`.
     var episode: Int
     var date: Date
-    /// Failed sends (missing in the entries of older versions).
+    /// Refusals of the service (missing in the entries of older versions). No connection does not count.
     var attempts: Int?
     /// AccountProfile.id of the account the update belongs to. Missing in the entries of older versions: those
     /// belong to the account current when they are first seen (`claimLegacyEntries`).
     var account: String?
+    /// Change of the user. nil: an episode watched, never lowers the progress.
+    var edit: ListEdit?
+    /// What a watched episode shows on this device meanwhile.
+    var planned: ListEdit?
 
     var key: String { "\(media.id)-\(episode)-\(date.timeIntervalSince1970)" }
   }
 
   private static let storageKey = "tsumi.downloads.offlineProgress"
-  /// Failed sends after which an update is given up.
+  /// Refusals after which an update is given up.
   private static let maxAttempts = 5
 
   /// Updates waiting to be sent, oldest first.
@@ -49,6 +53,11 @@ final class DownloadProgressQueue {
 
   @ObservationIgnored private var started = false
   @ObservationIgnored private var flushing = false
+  /// Something was added while the queue was being sent.
+  @ObservationIgnored private var flushAgain = false
+  @ObservationIgnored private var flushTask: Task<Void, Never>?
+  /// Wait before the next try after a failure, in seconds.
+  @ObservationIgnored private var retryDelay: Double = 0
 
   private init() {
     refreshPending(load())
@@ -68,8 +77,12 @@ final class DownloadProgressQueue {
     flushSoon()
   }
 
-  /// checkCompletion → Helper.updateEntry, or queued while offline. An update that fails online is queued too
-  /// (retried when the connection comes back, at the next launch, or with `retryPending()`).
+  /// Back to the foreground.
+  func checkPending() {
+    if started, pendingCount > 0 { flushSoon(1) }
+  }
+
+  /// checkCompletion → Helper.updateEntry, or queued when it can't be sent now.
   func updateOrQueue(_ media: Media, episode: Int) async {
     // A Sora module result played as it is has no list entry: never sent, never queued.
     guard !media.isSoraResult else { return }
@@ -79,18 +92,67 @@ final class DownloadProgressQueue {
       return
     }
     // The account the episode was watched with, even if another profile is chosen while the update runs.
-    let account = AccountStore.shared.current?.id
-    if ShellConnectionMonitor.shared.isOffline {
-      enqueue(media, episode: episode, account: account)
+    guard let account = AccountStore.shared.current else { return }
+    let lists = MediaListService.shared
+    let before = lists.snapshot(media)
+    // After the changes of this title that already wait.
+    switch await lists.updateAfterWatching(media, episode: episode, mode: hasWaiting(media) ? .plan : .live) {
+    case .done:
       return
+    case .unsent(let plan):
+      add(Entry(media: media, episode: episode, date: Date(), attempts: 0, account: account.id, planned: plan))
+      guard let plan, AccountStore.shared.current?.id == account.id else {
+        ServiceMessages.shared.post(.warning, MediaListService.queuedTitle, "Title: \(AniListService.shared.title(media))\nEpisode: \(episode)\n\(MediaListService.queuedText(account))")
+        return
+      }
+      lists.showLocally(media, plan, account: account)
+      lists.offerUndo(queued: media, before: before, account: account, episode: episode, lists.describe(media, plan))
+    case .refused:
+      add(Entry(media: media, episode: episode, date: Date(), attempts: 1, account: account.id))
+      ServiceMessages.shared.post(.error, "Failed to Update List", "\(AniListService.shared.title(media)): episode \(episode) was not accepted, it will be tried again.")
     }
-    if !(await MediaListService.shared.updateAfterWatching(media, episode: episode)) {
-      enqueue(media, episode: episode, account: account)
+  }
+
+  /// Keeps a change of the user.
+  func enqueue(_ media: Media, edit: ListEdit, account: String) {
+    claimLegacyEntries()
+    store(load() + [Entry(media: media, episode: edit.progress, date: Date(), attempts: 0, account: account, edit: edit)])
+    flushSoon()
+  }
+
+  /// Whether changes of this title wait for the current account.
+  func hasWaiting(_ media: Media) -> Bool { lastKey(media) != nil }
+
+  /// The latest waiting change of a title.
+  func lastKey(_ media: Media) -> String? {
+    guard pendingCount > 0, let account = AccountStore.shared.current?.id else { return nil }
+    return load().last { $0.account == account && $0.media.id == media.id }?.key
+  }
+
+  /// Takes a change back before it is sent. false: already sent.
+  func remove(_ key: String) -> Bool {
+    let entries = load()
+    guard sending != key, entries.contains(where: { $0.key == key }) else { return false }
+    store(entries.filter { $0.key != key })
+    return true
+  }
+
+  /// A list just downloaded does not have the waiting changes: shown again over it.
+  func showWaitingChanges() {
+    guard pendingCount > 0, let account = AccountStore.shared.current else { return }
+    let lists = MediaListService.shared
+    for entry in load() where entry.account == account.id {
+      if let edit = entry.edit {
+        lists.showLocally(entry.media, edit, account: account)
+      } else if let planned = entry.planned, planned.progress > (lists.entry(for: entry.media)?.progress ?? -1) || planned.status == .completed {
+        lists.showLocally(entry.media, planned, account: account)
+      }
     }
   }
 
   /// Sends the waiting updates now (a "Retry" button).
   func retryPending() async {
+    retryDelay = 0
     await flush()
   }
 
@@ -98,6 +160,8 @@ final class DownloadProgressQueue {
   func discardPending() {
     let account = AccountStore.shared.current?.id
     store(load().filter { !Self.isListed($0, account: account) })
+    // The lists of this device go back to what the service has.
+    Task { await MediaListService.shared.refresh() }
   }
 
   /// An account signed out (ProfilesService): its waiting updates can no longer be sent.
@@ -107,12 +171,10 @@ final class DownloadProgressQueue {
     if kept.count != entries.count { store(kept) }
   }
 
-  private func enqueue(_ media: Media, episode: Int, account: String?) {
-    guard let account else { return }
+  private func add(_ entry: Entry) {
     claimLegacyEntries()
-    var entries = load().filter { !($0.account == account && $0.media.id == media.id && $0.episode <= episode) }
-    entries.append(Entry(media: media, episode: episode, date: Date(), attempts: 0, account: account))
-    store(entries)
+    store(load().filter { !($0.account == entry.account && $0.edit == nil && $0.media.id == entry.media.id && $0.episode == entry.episode) } + [entry])
+    flushSoon()
   }
 
   /// Entries of older versions carry no account: they are given to the current one, which the queue used to send
@@ -130,6 +192,7 @@ final class DownloadProgressQueue {
 
   private func accountsChanged() {
     refreshPending(load())
+    retryDelay = 0
     if started { flushSoon() }
   }
 
@@ -140,52 +203,108 @@ final class DownloadProgressQueue {
 
   private func observeConnection() {
     withObservationTracking {
-      _ = ShellConnectionMonitor.shared.isOffline
+      _ = ServiceNetworkMonitor.shared.isOnline
+      _ = ServiceNetworkMonitor.shared.isAniListDown
     } onChange: {
       Task { @MainActor in
         let queue = DownloadProgressQueue.shared
+        queue.retryDelay = 0
         queue.flushSoon()
         queue.observeConnection()
       }
     }
   }
 
-  private func flushSoon() {
-    Task { @MainActor in
-      try? await Task.sleep(nanoseconds: 5_000_000_000)
-      await DownloadProgressQueue.shared.flush()
+  private func flushSoon(_ delay: Double = 3) {
+    flushTask?.cancel()
+    flushTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+      if Task.isCancelled { return }
+      // Its own task: a later `flushSoon` must not cancel the requests.
+      Task { @MainActor in await DownloadProgressQueue.shared.flush() }
     }
   }
 
-  private func flush() async {
-    guard !flushing, !ShellConnectionMonitor.shared.isOffline, let account = AccountStore.shared.current?.id else { return }
+  /// Key of the entry being sent.
+  @ObservationIgnored private var sending: String?
+
+  func flush() async {
+    if flushing {
+      flushAgain = true
+      return
+    }
+    let network = ServiceNetworkMonitor.shared
+    guard network.isOnline, let account = AccountStore.shared.current else { return }
+    // Sent once the service works again, or once the user logged in again.
+    if account.isAniList, network.isAniListDown || !SessionToken.isAniListTokenUsable(account.token) { return }
     claimLegacyEntries()
-    // Only the current account's updates: updateAfterWatching writes to the current account's list.
-    let entries = load().filter { $0.account == account }.sorted { $0.date < $1.date }
+    let entries = load().filter { $0.account == account.id }.sorted { $0.date < $1.date }
     guard !entries.isEmpty else { return }
+    AppLog.info(.library, "Sending \(entries.count) list changes that waited")
     flushing = true
-    defer { flushing = false }
-    for entry in entries {
-      if ShellConnectionMonitor.shared.isOffline { return }
+    flushAgain = false
+    let unneeded = ListEditLogic.superseded(entries.map { ListEditLogic.Waiting(key: $0.key, media: $0.media.id, episode: $0.edit == nil ? $0.episode : nil) })
+    var sent = 0
+    var failed = false
+    /// Titles with a change that could not be sent: their next ones wait, to stay in order.
+    var blocked: Set<String> = []
+    for entry in entries where !blocked.contains(entry.media.id) {
       // Another profile was chosen meanwhile: the rest waits for this account, the new one's updates are sent next.
-      guard AccountStore.shared.current?.id == account else {
-        flushSoon()
-        return
+      guard network.isOnline, let current = AccountStore.shared.current, current.id == account.id else {
+        failed = true
+        break
       }
-      // Discarded meanwhile.
+      // Undone or discarded meanwhile.
       guard load().contains(where: { $0.key == entry.key }) else { continue }
-      let sent = await MediaListService.shared.updateAfterWatching(entry.media, episode: entry.episode)
-      if sent {
+      if unneeded.contains(entry.key) {
         store(load().filter { $0.key != entry.key })
+        sent += 1
         continue
       }
-      // Kept for the next try; the later updates wait so they are still sent in order.
-      let attempts = (entry.attempts ?? 0) + 1
-      if attempts >= Self.maxAttempts {
+      sending = entry.key
+      let result = await send(entry, account: current)
+      sending = nil
+      switch result {
+      case .saved:
         store(load().filter { $0.key != entry.key })
-        ServiceMessages.shared.post(.error, "Failed to Update Progress", "\(AniListService.shared.title(entry.media)): episode \(entry.episode) could not be saved to your list.")
-        continue
+        sent += 1
+      case .unreachable:
+        blocked.insert(entry.media.id)
+        failed = true
+      case .refused:
+        blocked.insert(entry.media.id)
+        failed = true
+        refused(entry)
       }
+    }
+    flushing = false
+    if sent > 0 {
+      let service = account.isAniList ? "AniList" : "MyAnimeList"
+      ServiceMessages.shared.post(.success, "List Updated", sent == 1 ? "A change made offline was sent to \(service)." : "\(sent) changes made offline were sent to \(service).")
+      // Discord, the home rows and the other screens show what the service really saved.
+      if !failed { Task { await MediaListService.shared.refresh() } }
+    }
+    if failed {
+      retryDelay = min(max(60, retryDelay * 2), 1800)
+      flushSoon(retryDelay)
+    } else {
+      retryDelay = 0
+      if flushAgain { flushSoon() }
+    }
+  }
+
+  private func send(_ entry: Entry, account: AccountProfile) async -> MediaListService.SaveResult {
+    if let edit = entry.edit { return await MediaListService.shared.send(entry.media, edit, account: account) }
+    switch await MediaListService.shared.updateAfterWatching(entry.media, episode: entry.episode, mode: .replay) {
+    case .done: return .saved
+    case .unsent: return .unreachable
+    case .refused: return .refused
+    }
+  }
+
+  private func refused(_ entry: Entry) {
+    let attempts = (entry.attempts ?? 0) + 1
+    guard attempts >= Self.maxAttempts else {
       store(load().map { candidate in
         var copy = candidate
         if candidate.key == entry.key { copy.attempts = attempts }
@@ -193,6 +312,13 @@ final class DownloadProgressQueue {
       })
       return
     }
+    store(load().filter { $0.key != entry.key })
+    ServiceMessages.shared.post(.error, "Failed to Update Progress", "\(AniListService.shared.title(entry.media)): \(Self.detail(entry)) could not be saved to your list.")
+  }
+
+  private static func detail(_ entry: Entry) -> String {
+    guard let edit = entry.edit else { return "Episode \(entry.episode)" }
+    return edit.isDelete ? "Removed from the list" : "\(edit.status.label), episode \(edit.progress)"
   }
 
   private func load() -> [Entry] {
@@ -212,7 +338,7 @@ final class DownloadProgressQueue {
   private func refreshPending(_ entries: [Entry]) {
     let account = AccountStore.shared.current?.id
     pending = entries.filter { Self.isListed($0, account: account) }.sorted { $0.date < $1.date }.map { entry in
-      PendingListUpdate(id: entry.key, title: entry.media.title.display(), episode: entry.episode, date: entry.date, attempts: entry.attempts ?? 0)
+      PendingListUpdate(id: entry.key, title: entry.media.title.display(), detail: Self.detail(entry), date: entry.date)
     }
   }
 }

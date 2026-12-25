@@ -9,6 +9,7 @@ import UIKit
 struct ShellTrackersSettingsView: View {
   var body: some View {
     Form {
+      ShellWaitingChangesSection()
       ShellSyncSettingsSection()
       ShellLibrarySettingsSection()
       ShellTraktSettingsSection()
@@ -16,6 +17,67 @@ struct ShellTrackersSettingsView: View {
       ShellMDBListSettingsSection()
     }
     .navigationTitle("Trackers")
+  }
+}
+
+/// What was changed or watched without a connection and waits to be sent. Hidden when there is nothing.
+@MainActor
+struct ShellWaitingChangesSection: View {
+  @State private var isSending = false
+  @State private var confirmsDiscard = false
+  private static let shown = 8
+
+  var body: some View {
+    let lists = DownloadProgressQueue.shared.pending
+    let trackers = ScrobbleQueue.shared.pending
+    let rows = lists.map { (id: $0.id, title: $0.title, detail: $0.detail) }
+      + trackers.map { (id: $0.id, title: $0.title, detail: "\($0.tracker.name), episode \($0.episode.number)") }
+    if !rows.isEmpty {
+      Section {
+        ForEach(rows.prefix(Self.shown), id: \.id) { row in
+          VStack(alignment: .leading, spacing: 2) {
+            Text(row.title).lineLimit(1)
+            Text(row.detail)
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+          }
+        }
+        if rows.count > Self.shown {
+          Text("and \(rows.count - Self.shown) more")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        Button {
+          isSending = true
+          Task {
+            await DownloadProgressQueue.shared.retryPending()
+            await ScrobbleQueue.shared.retryNow()
+            isSending = false
+          }
+        } label: {
+          HStack {
+            Text("Send Now")
+            if isSending {
+              Spacer()
+              ProgressView()
+            }
+          }
+        }
+        .disabled(isSending || !ServiceNetworkMonitor.shared.isOnline)
+        Button("Discard", role: .destructive) { confirmsDiscard = true }
+          .disabled(isSending)
+          .confirmationDialog("Discard the changes that were not sent?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) {
+              DownloadProgressQueue.shared.discardPending()
+              ScrobbleQueue.shared.discardAll()
+            }
+          }
+      } header: {
+        Text("Waiting to Be Sent")
+      } footer: {
+        Text("Made without a connection. They are sent by themselves when the connection is back.")
+      }
+    }
   }
 }
 

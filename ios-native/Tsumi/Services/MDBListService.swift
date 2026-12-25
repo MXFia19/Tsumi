@@ -400,12 +400,13 @@ final class MDBListService {
 
   /// /scrobble/start | pause | stop. Pause or stop at 80% or more marks it watched on MDBList, below it saves the
   /// progress.
-  func scrobble(_ action: ScrobbleAction, target: TraktTarget, progress: Double) async {
+  @discardableResult
+  func scrobble(_ action: ScrobbleAction, target: TraktTarget, progress: Double) async -> Int {
     var body = target.mdblistBody
     body["progress"] = ScrobbleBody.progress(progress)
     body["app_name"] = "Tsumi"
     body["app_version"] = appVersion
-    _ = await request("POST", "/scrobble/\(action.path)", body: body)
+    return await request("POST", "/scrobble/\(action.path)", body: body).status
   }
 
   // MARK: - Targets

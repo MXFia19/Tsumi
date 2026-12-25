@@ -201,11 +201,18 @@ struct ShellToastAnnouncer: View {
 /// sonner timers: every toast disappears 10 s after it was posted, visible or not.
 @MainActor
 enum ShellToastJanitor {
+  /// Last time the bare player hid the toasts: one with a button ("Undo") stays until it could be read.
+  private static var hiddenAt = Date.distantPast
+
   static func run() async {
     while !Task.isCancelled {
       try? await Task.sleep(nanoseconds: 1_000_000_000)
       let now = Date()
-      let expired = ServiceMessages.shared.messages.filter { now.timeIntervalSince($0.date) >= ShellToastStyle.duration }
+      if ShellLayers.top == .player { hiddenAt = now }
+      let expired = ServiceMessages.shared.messages.filter { message in
+        let shownSince = message.actionLabel == nil ? message.date : max(message.date, hiddenAt)
+        return now.timeIntervalSince(shownSince) >= ShellToastStyle.duration
+      }
       for message in expired {
         ServiceMessages.shared.dismiss(message.id)
       }

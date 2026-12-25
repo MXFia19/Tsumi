@@ -644,6 +644,8 @@ final class PlayerController {
       kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
     ])
     item.add(output)
+    if !server.url.isFileURL { PlayerQualityLimit.apply(AppSettings.shared.values, to: item) }
+    item.textStyleRules = PlayerSubtitleStyle.current.textStyleRules
     currentAsset = asset
     videoOutput = output
     // Streams have no AVAssetImageGenerator support: their previews come from frames cached while playing.
@@ -654,6 +656,38 @@ final class PlayerController {
     player.replaceCurrentItem(with: item)
     player.defaultRate = playbackRate
     updateNowPlayingPlayback()
+  }
+
+  // MARK: - Subtitle size and streaming quality
+
+  func setSubtitleSize(_ value: String) {
+    AppSettings.shared.values.subtitleSize = value
+    applyAppearance()
+  }
+
+  /// Whether the stream may offer several qualities (not a direct file, nor a downloaded episode).
+  var hasQualityLimit: Bool {
+    guard session.servers.indices.contains(session.selectedServer) else { return false }
+    let url = session.servers[session.selectedServer].url
+    return !url.isFileURL && url.host() != "127.0.0.1" && PlayerController.isStream(url)
+  }
+
+  /// The limit of the connection in use: Wi-Fi, or mobile data.
+  func setQualityLimit(_ value: String, mobile: Bool) {
+    if mobile {
+      AppSettings.shared.values.streamQualityMobile = value
+    } else {
+      AppSettings.shared.values.streamQuality = value
+    }
+    AppLog.info(.player, "Streaming quality limit\(mobile ? " on mobile data" : ""): \(value)")
+    if hasQualityLimit, let item = player.currentItem { PlayerQualityLimit.apply(AppSettings.shared.values, to: item) }
+  }
+
+  /// The settings may have changed while the player was small.
+  func applyAppearance() {
+    guard let item = player.currentItem else { return }
+    item.textStyleRules = PlayerSubtitleStyle.current.textStyleRules
+    if hasQualityLimit { PlayerQualityLimit.apply(AppSettings.shared.values, to: item) }
   }
 
   private func tearDownItem() {
@@ -2374,7 +2408,7 @@ final class PlayerController {
     if cues.isEmpty {
       UIPasteboard.general.image = UIImage(cgImage: cgImage)
     } else {
-      UIPasteboard.general.image = PlayerSubtitleBurner.render(cgImage, cues: cues, time: displayTime + subtitleDelay)
+      UIPasteboard.general.image = PlayerSubtitleBurner.render(cgImage, cues: cues, time: displayTime + subtitleDelay, style: .current)
     }
     showNotice("Screenshot", "Saved screenshot to clipboard.")
   }

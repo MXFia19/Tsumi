@@ -65,6 +65,7 @@ final class Services {
     // My Lists: TMDB data and new episodes every hour, and the connected trackers every 15 minutes.
     LibraryStore.shared.start()
     LibrarySync.shared.start()
+    ScrobbleQueue.shared.start()
     sections.rebuild()
     observeLifecycle()
     Task.detached(priority: .utility) {

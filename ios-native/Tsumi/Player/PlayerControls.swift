@@ -271,6 +271,7 @@ struct PlayerMenuButtons: View, Equatable {
     let choice = controller.subtitleChoice
     let embedded = controller.embeddedSubtitleTracks
     let external = controller.externalSubtitleTracks
+    let subtitleSize = AppSettings.shared.values.subtitleSize
     return Menu {
       Section("Subtitles") {
         Button {
@@ -323,6 +324,18 @@ struct PlayerMenuButtons: View, Equatable {
         } label: {
           Label("Subtitle Offset", systemImage: "plus.forwardslash.minus")
         }
+        Menu {
+          ForEach(PlayerSubtitleStyle.sizes, id: \.0) { size in
+            Button {
+              onInteraction()
+              controller.setSubtitleSize(size.0)
+            } label: {
+              menuLabel(size.1, selected: subtitleSize == size.0)
+            }
+          }
+        } label: {
+          Label("Text Size", systemImage: "textformat.size")
+        }
       }
     } label: {
       menuIcon(choice == .off ? "captions.bubble" : "captions.bubble.fill")
@@ -353,7 +366,26 @@ struct PlayerMenuButtons: View, Equatable {
     let videoFill = controller.videoFill
     let canOpenDetails = controller.canOpenDetails
     let download = controller.onDownloadEpisode
+    let mobile = ServiceNetworkMonitor.shared.isMetered
+    let limits = mobile ? PlayerQualityLimit.mobileOptions : PlayerQualityLimit.options
+    let limit = mobile ? AppSettings.shared.values.streamQualityMobile : AppSettings.shared.values.streamQuality
     return Menu {
+      if controller.hasQualityLimit {
+        Menu {
+          Section(mobile ? "On Mobile Data" : "On Wi-Fi") {
+            ForEach(limits, id: \.0) { option in
+              Button {
+                onInteraction()
+                controller.setQualityLimit(option.0, mobile: mobile)
+              } label: {
+                menuLabel(option.1, selected: limit == option.0)
+              }
+            }
+          }
+        } label: {
+          Label("Quality", systemImage: "slider.horizontal.3")
+        }
+      }
       Button {
         onInteraction()
         controller.skip()

@@ -25,6 +25,8 @@ struct ShellPlayerSettingsView: View {
       } header: {
         Text("Language Settings")
       }
+      ShellSubtitleAppearanceSection()
+      ShellStreamingQualitySection()
       ShellPlaybackSettingsSection()
       ShellPictureInPictureSection()
     }
@@ -58,6 +60,75 @@ struct ShellPlayerSettingsView: View {
     ShellOption("ara", "Arabic"),
     ShellOption("idn", "Indonesian")
   ]
+}
+
+/// Look of the subtitles, with an example (PlayerSubtitleStyle).
+@MainActor
+struct ShellSubtitleAppearanceSection: View {
+  var body: some View {
+    let style = PlayerSubtitleStyle(AppSettings.shared.values)
+    return Section {
+      GeometryReader { proxy in
+        PlayerSubtitleOverlay(
+          cues: [PlayerSubtitleCue(id: 0, start: 0, end: 1, text: "This is how subtitles look.", isTop: false, italic: false)],
+          size: proxy.size,
+          raised: false,
+          style: style
+        )
+      }
+      .frame(height: 150)
+      .background(LinearGradient(colors: [.indigo, .orange], startPoint: .top, endPoint: .bottom))
+      .listRowInsets(EdgeInsets())
+      .accessibilityHidden(true)
+      picker("Text Size", "Size of the subtitles. Also in the player's subtitle menu.", PlayerSubtitleStyle.sizes, \.subtitleSize)
+      picker("Text Color", "Color of the subtitles.", PlayerSubtitleStyle.colors, \.subtitleColor)
+      picker("Background", "Black box behind the text, easier to read on a bright picture.", PlayerSubtitleStyle.backgrounds, \.subtitleBackground)
+      picker("Position", "Moves the subtitles up.", PlayerSubtitleStyle.heights, \.subtitleHeight)
+      ShellSettingToggle(
+        title: "Also for Styled Subtitles",
+        description: "Many anime subtitles (ASS) come with their own fonts and colors. Turn this on to use your choices for their dialogue too. Signs placed on the picture keep their look.",
+        isOn: ShellBind.value(\.subtitleOverrideStyled)
+      )
+    } header: {
+      Text("Subtitle Appearance")
+    }
+    .onChange(of: style) { _, _ in
+      PlayerPresentation.shared.controller?.applyAppearance()
+    }
+  }
+
+  private func picker(_ title: String, _ description: String, _ options: [(String, String)], _ value: WritableKeyPath<SettingsValues, String>) -> some View {
+    ShellSettingPicker(title: title, description: description, options: options.map { ShellOption($0.0, $0.1) }, selection: ShellBind.value(value))
+  }
+}
+
+/// Highest quality of the streams (PlayerQualityLimit).
+@MainActor
+struct ShellStreamingQualitySection: View {
+  var body: some View {
+    let values = AppSettings.shared.values
+    return Section {
+      ShellSettingPicker(
+        title: "Highest Quality",
+        description: "A lower quality loads faster. The quality still goes down by itself when the connection is slow.",
+        options: PlayerQualityLimit.options.map { ShellOption($0.0, $0.1) },
+        selection: ShellBind.value(\.streamQuality)
+      )
+      ShellSettingPicker(
+        title: "Highest Quality on Mobile Data",
+        description: "Lower it to use less of your data plan.",
+        options: PlayerQualityLimit.mobileOptions.map { ShellOption($0.0, $0.1) },
+        selection: ShellBind.value(\.streamQualityMobile)
+      )
+    } header: {
+      Text("Streaming Quality")
+    } footer: {
+      Text("Only for sources that offer several qualities in one stream. When a source has one server per quality, choose the server. Downloads have their own setting.")
+    }
+    .onChange(of: values.streamQuality + values.streamQualityMobile) { _, _ in
+      PlayerPresentation.shared.controller?.applyAppearance()
+    }
+  }
 }
 
 /// "Playback Settings" group.

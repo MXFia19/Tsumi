@@ -42,3 +42,10 @@ list, the library is on disk before the state of the tracker it comes from, and 
 are read whole again.
 
 Device names written in the line: `PC` (Windows / Linux), `Mac`, `iPhone`, `iPad`; Trakt positions show `(from Trakt)`.
+
+## iOS only
+
+- **Offline list edits**: every AniList / MyAnimeList change (not only the progress) is shown at once and queued in `DownloadProgressQueue` when it can't be sent.
+- **Undo** on the "List Updated" toast (`MediaListService.undo`, `LibraryStore.undo`).
+- **Offline scrobbles**: `ScrobbleQueue` sends the episodes finished offline to Trakt, Simkl and MDBList.
+- **Mark an anime episode as watched** from the episode list (`MediaListService.markProgress`).

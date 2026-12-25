@@ -415,19 +415,46 @@ final class LibraryStore {
   /// An episode (or the movie) was watched in the player. `episode` is counted across the seasons.
   func recordWatched(_ media: Media, episode: Int) async {
     guard let start = current(media) else { return }
+    let before = entries[start.key]
     let entry = await withCounts(start)
     guard let next = LibraryLogic.applyWatched(entry, episode: episode, now: LibraryLogic.now()), let saved = commit(next) else { return }
-    ServiceMessages.shared.post(.success, "List Updated", Self.describe(saved))
+    offerUndo(before, saved)
     AppNotificationsService.shared.markRead(mediaKey: LibraryLogic.mediaKey(saved), episode: saved.progress)
   }
 
   /// Marks the episodes watched up to one, or not watched after it (0: none watched).
   func setProgress(_ media: Media, _ progress: Int) async {
     guard let start = current(media) else { return }
+    let before = entries[start.key]
     let entry = await withCounts(start)
     guard let next = LibraryLogic.applyProgress(entry, progress, now: LibraryLogic.now()), let saved = commit(next) else { return }
-    ServiceMessages.shared.post(.success, "List Updated", Self.describe(saved))
+    offerUndo(before, saved)
     AppNotificationsService.shared.markRead(mediaKey: LibraryLogic.mediaKey(saved), episode: saved.progress)
+  }
+
+  /// "List Updated" with an "Undo" button. `before`: nil when the title was not in the library.
+  private func offerUndo(_ before: LibraryEntry?, _ saved: LibraryEntry) {
+    let topic = "library-\(saved.key)"
+    ServiceMessages.shared.post(.success, "List Updated", Self.describe(saved), actionLabel: "Undo", topic: topic) {
+      LibraryStore.shared.undo(before, saved)
+    }
+  }
+
+  private func undo(_ before: LibraryEntry?, _ saved: LibraryEntry) {
+    let title = LibraryLogic.titleOf(saved)
+    guard var next = entries[saved.key], next.status == saved.status, next.progress == saved.progress else {
+      ServiceMessages.shared.post(.warning, "Too Late to Undo", "\(title) changed meanwhile. You can still edit it in the list editor.")
+      return
+    }
+    // Only what watching changes: the score, the favourite and the lists stay as they are now.
+    next.status = before?.status
+    next.progress = before?.progress ?? 0
+    next.repeatCount = before?.repeatCount ?? 0
+    next.startedAt = before?.startedAt
+    next.completedAt = before?.completedAt
+    next.updatedAt = LibraryLogic.now()
+    commit(next)
+    ServiceMessages.shared.post(.success, "Change Undone", title)
   }
 
   /// Episodes counted across the seasons → season and number of TMDB (a season can keep counting from the last one).

@@ -69,9 +69,11 @@ struct LibraryEpisodeMark {
   let episode: Int
   let seenEpisodes: Int
 
-  /// Episodes watched, nil for anime. Observable.
+  /// Episodes watched, nil when the title can't be on a list (no account). Observable.
   static func seenEpisodes(_ media: Media) -> Int? {
-    guard LibraryStore.isTrackable(media) else { return nil }
+    guard LibraryStore.isTrackable(media) else {
+      return BrowseMediaInfo.canEditList(media) ? (BrowseMediaInfo.entry(media)?.progress ?? 0) : nil
+    }
     guard let entry = LibraryStore.shared.entry(of: media), entry.status != nil else { return 0 }
     return entry.progress
   }
@@ -88,7 +90,11 @@ struct LibraryEpisodeMark {
     let target = media
     let progress = isSeen ? episode - 1 : episode
     Task { @MainActor in
-      await LibraryStore.shared.setProgress(target, progress)
+      if LibraryStore.isTrackable(target) {
+        await LibraryStore.shared.setProgress(target, progress)
+      } else {
+        await MediaListService.shared.markProgress(target, progress)
+      }
     }
   }
 }

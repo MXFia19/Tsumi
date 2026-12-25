@@ -330,17 +330,20 @@ final class SimklService {
   }
 
   /// /scrobble/start | pause | stop. Stop at 80% or more marks it watched on Simkl, below it saves the progress.
-  func scrobble(_ action: ScrobbleAction, target: SimklTarget, progress: Double) async {
+  /// Returns the status (429 when the write lock or a newer scrobble left it out).
+  @discardableResult
+  func scrobble(_ action: ScrobbleAction, target: SimklTarget, progress: Double) async -> Int {
     scrobbleSequence += 1
     let turn = scrobbleSequence
     var body = target.body
     body["progress"] = ScrobbleBody.progress(progress)
     let result = await request("POST", "/scrobble/\(action.path)", body: body)
-    guard Self.writeLocked(result) else { return }
+    guard Self.writeLocked(result) else { return result.status }
     // A pause right after the start: sent again once the lock is over, unless a newer scrobble was sent meanwhile.
     try? await Task.sleep(nanoseconds: UInt64(Self.writeLock * 1_000_000_000))
-    guard turn == scrobbleSequence else { return }
-    _ = await request("POST", "/scrobble/\(action.path)", body: body)
+    guard turn == scrobbleSequence else { return 429 }
+    let second = await request("POST", "/scrobble/\(action.path)", body: body)
+    return Self.writeLocked(second) ? 429 : second.status
   }
 
   // MARK: - Targets

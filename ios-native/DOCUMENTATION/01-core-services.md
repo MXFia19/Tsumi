@@ -59,8 +59,9 @@ Ce document décrit le code tel qu'il est dans `ios-native/Tsumi/App`, `Core` et
    - elle ne fait rien si la progression est déjà plus élevée ;
    - au dernier épisode d'un titre déjà sorti, le statut devient terminé, et le nombre de revisionnages augmente s'il s'agissait d'un revisionnage ;
    - le changement est recopié sur les autres profils activés.
-4. Si l'envoi de la progression échoue ou si l'appareil est hors connexion, elle attend dans une file par compte (`Downloads/DownloadProgressQueue.swift`, hors de cette partie). Une modification manuelle qui échoue n'est pas mise en file : un message l'annonce.
-5. Lancer un titre terminé le passe en revisionnage, à partir du début.
+4. Sans connexion, ou si le service est en panne, **toute modification** (épisode vu, statut, note, suppression) s'affiche tout de suite sur l'appareil et attend dans une file par compte (`Downloads/DownloadProgressQueue.swift`). Elle part seule, dans l'ordre, au retour de la connexion. Settings > Trackers > **Waiting to Be Sent** montre ce qui attend.
+5. Le message « List Updated » a un bouton **Undo** qui remet l'ancienne valeur, y compris sur les profils synchronisés. S'il arrive pendant la lecture en plein écran, il reste visible 10 secondes après la sortie du lecteur.
+6. Lancer un titre terminé le passe en revisionnage, à partir du début.
 
 Les films et séries de TMDB ne passent pas par AniList : leur liste est tenue par la bibliothèque locale, documentée ailleurs.
 
@@ -95,6 +96,8 @@ La note étant stockée sur le service, sa visibilité dépend des réglages du 
 | MDBList | Page web sécurisée, ou clé API personnelle | Jeton de 30 jours avec la connexion web |
 
 L'app envoie début, pause et fin de lecture (« scrobble »). Chaque service a sa file, pour qu'une panne de l'un ne bloque pas les autres. Après un saut dans la vidéo, Trakt et MDBList reçoivent un nouveau départ, pas Simkl.
+
+Un épisode terminé hors connexion est gardé par `ScrobbleQueue` et envoyé à Trakt, Simkl et MDBList au retour d'internet. Trakt reçoit la vraie date de visionnage ; pour Simkl et MDBList, c'est la date d'envoi.
 
 L'identifiant d'application de chaque service est fourni à la compilation. S'il est absent, Trakt et Simkl sont indisponibles et MDBList n'accepte que la clé API.
 
@@ -148,6 +151,8 @@ L'identifiant d'application de chaque service est fourni à la compilation. S'il
 | `Services/AniListService.swift` | Échanges avec AniList |
 | `Services/MyAnimeListService.swift` | Échanges avec MyAnimeList, renouvellement du jeton |
 | `Services/MediaListService.swift` | Listes, progression, synchronisation entre profils, filtres |
+| `Services/ListEdit.swift` | Modification de liste en attente, règles de regroupement |
+| `Services/ScrobbleQueue.swift` | Épisodes finis hors connexion, à envoyer aux services de suivi |
 | `Services/MediaStore.swift` | Mémoire commune des titres déjà vus par l'app |
 | `Services/MediaDetailsService.swift` | Données de la fiche et liste des épisodes |
 | `Services/AnimeProgressService.swift` | Position de lecture par épisode |
@@ -226,6 +231,7 @@ Cette partie n'utilise pas de base de données : ce sont des fichiers JSON.
 
 | Domaine | Réglages (valeur par défaut) |
 |---|---|
+| Qualité et sous-titres | `streamQuality` (auto), `streamQualityMobile` (comme en Wi-Fi), `subtitleSize` (100), `subtitleColor` (blanc), `subtitleBackground` (aucun), `subtitleHeight` (0), `subtitleOverrideStyled` (non) |
 | Lecture et suivi | `playerAutocomplete` (oui), seuil (85 %), `playerAutoplay` (oui) |
 | Langues | Sous-titres anglais, audio japonais, `preferDubs` (non) |
 | Reprise | `syncPlaybackPosition` (oui) |
@@ -250,4 +256,6 @@ Cette partie n'utilise pas de base de données : ce sont des fichiers JSON.
 - Les tâches de 5 et 15 minutes ne tournent que lorsque l'app est ouverte.
 - La recherche par titre est proche de celle du bureau, sans être identique.
 - Annuler une connexion n'affiche aucun message.
-- Une modification manuelle faite hors connexion n'est pas gardée pour plus tard : un message signale l'échec.
+- Application fermée, l'envoi des modifications en attente dépend du réveil accordé par iOS ; sinon il a lieu à l'ouverture.
+- « Undo » ne retire pas un épisode d'anime déjà envoyé à Trakt, Simkl ou MDBList.
+- Hors connexion, la position de reprise au milieu d'un épisode n'est pas envoyée aux autres appareils.

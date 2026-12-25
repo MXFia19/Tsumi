@@ -8,9 +8,10 @@ struct PlayerSubtitleOverlay: View {
   let cues: [PlayerSubtitleCue]
   let size: CGSize
   let raised: Bool
+  var style = PlayerSubtitleStyle()
 
   var body: some View {
-    let fontSize = max(15, min(size.height, size.width * 9 / 16) * 0.055)
+    let fontSize = max(15, min(size.height, size.width * 9 / 16) * 0.055) * style.scale
     let topCues = cues.filter { $0.isTop }
     let bottomCues = cues.filter { !$0.isTop }
     VStack(spacing: 0) {
@@ -21,7 +22,7 @@ struct PlayerSubtitleOverlay: View {
       Spacer(minLength: 0)
       if !bottomCues.isEmpty {
         cueStack(bottomCues, fontSize: fontSize)
-          .padding(.bottom, raised ? 118 : 26)
+          .padding(.bottom, max(raised ? 118 : 26, 26 + size.height * style.raise))
       }
     }
     .padding(.horizontal, 24)
@@ -35,13 +36,16 @@ struct PlayerSubtitleOverlay: View {
         Text(cue.text)
           .font(.system(size: fontSize, weight: .semibold))
           .italic(cue.italic)
-          .foregroundStyle(.white)
+          .foregroundStyle(style.color.swiftUI)
           .multilineTextAlignment(.center)
           .shadow(color: .black, radius: 0, x: 1.2, y: 1.2)
           .shadow(color: .black, radius: 0, x: -1.2, y: -1.2)
           .shadow(color: .black, radius: 0, x: 1.2, y: -1.2)
           .shadow(color: .black, radius: 0, x: -1.2, y: 1.2)
           .shadow(color: .black.opacity(0.8), radius: 3)
+          .padding(.horizontal, style.background > 0 ? fontSize * 0.35 : 0)
+          .padding(.vertical, style.background > 0 ? fontSize * 0.1 : 0)
+          .background(Color.black.opacity(style.background), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
       }
     }
   }

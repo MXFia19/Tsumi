@@ -88,6 +88,10 @@ L'ordre de choix de la piste est : celle choisie auparavant pour ce titre, la la
 
 La piste choisie est mémorisée par titre. À défaut, l'app prend la langue préférée, puis l'anglais, puis la première piste. Le décalage est réglable par pas de 0,1 ou 0,5 s et mémorisé par titre. Il n'agit que sur les sous-titres externes ; une valeur positive les affiche plus tôt.
 
+**Apparence** (Settings > Player > Subtitle Appearance) : taille, couleur, fond et hauteur, avec un aperçu. La taille se change aussi dans le menu des sous-titres du lecteur. Les sous-titres ASS gardent leur style, sauf si « Also for Styled Subtitles » est activé ; les textes placés sur l'image ne changent jamais.
+
+**Qualité** (Settings > Player > Streaming Quality, ou menu « … » du lecteur) : une limite en Wi-Fi et une autre en données mobiles. Elle n'agit que sur les flux HLS qui proposent plusieurs qualités.
+
 ### 2.10 Quitter l'app, PiP et mini-lecteur
 
 | Situation | Comportement |
@@ -135,6 +139,7 @@ Avec un clavier : Espace (lecture), flèches (saut et volume), N / B (épisode s
 | `PlayerChapters.swift` | Chapitres du fichier, AniSkip, règles de saut, recherche filler / récapitulatif |
 | `PlayerIntroDB.swift` | Temps de saut de TheIntroDB et choix du bon numéro d'épisode |
 | `PlayerSubtitles.swift` | Lecture des formats de sous-titres et modèle ASS |
+| `PlayerSubtitleStyle.swift` | Apparence des sous-titres, limite de qualité |
 | `PlayerSubtitleRender.swift` | Dessin des sous-titres ASS à l'écran et incrustation dans les captures |
 | `PlayerOnlineSubtitles.swift` | Recherche, téléchargement et choix automatique des sous-titres en ligne, avec leur écran |
 | `PlayerEpisodeListSheet.swift` | Liste des épisodes, filtre, protection anti-spoiler, alerte si l'on saute des épisodes |
@@ -207,7 +212,7 @@ La langue du titre et la protection anti-spoiler, réglées ailleurs, changent a
 
 ## 7. Limites connues
 
-- iOS ne lit pas les fichiers MKV avec ce lecteur, et choisit lui-même la qualité d'un flux HLS : il n'y a pas de menu de qualité pendant la lecture.
+- iOS ne lit pas les fichiers MKV avec ce lecteur, et choisit lui-même la qualité d'un flux HLS, sous la limite réglée.
 - Le décalage ne s'applique pas aux sous-titres intégrés, et ceux-ci n'apparaissent pas dans les captures.
 - Les animations ASS avancées (karaoké, `\t`, découpes, flou, dessins) ne sont pas rendues.
 - Les aperçus de la barre d'un flux HLS n'existent que pour les passages déjà lus.

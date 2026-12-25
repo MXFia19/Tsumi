@@ -414,16 +414,17 @@ final class PlaybackSyncSession {
 
   /// One tracker told about the episode (session.js ScrobbleChannel).
   final class ScrobbleChannel {
-    let name: String
+    let tracker: LibraryTracker
     /// A new start tells where playback is now (Simkl asks for no call on a seek).
     let restartOnSeek: Bool
-    /// Sends the action with this progress (nothing when the tracker doesn't know the episode).
-    let send: @MainActor (ScrobbleAction, Double) async -> Void
+    /// Sends the action with this progress. Status of the answer (0: no connection), nil when the tracker doesn't know
+    /// the episode.
+    let send: @MainActor (ScrobbleAction, Double) async -> Int?
     var state: ScrobbleState
     var task: Task<Void, Never>?
 
-    init(name: String, restartOnSeek: Bool, state: ScrobbleState = .idle, send: @escaping @MainActor (ScrobbleAction, Double) async -> Void) {
-      self.name = name
+    init(tracker: LibraryTracker, restartOnSeek: Bool, state: ScrobbleState = .idle, send: @escaping @MainActor (ScrobbleAction, Double) async -> Int?) {
+      self.tracker = tracker
       self.restartOnSeek = restartOnSeek
       self.state = state
       self.send = send
@@ -515,23 +516,23 @@ final class PlaybackSyncSession {
     if traktScrobbles || (trakt.isConnected && media.source == .tmdb) {
       let target = Task { @MainActor in await TraktService.shared.target(for: media, episode: episode) }
       item.target = target
-      channels.append(ScrobbleChannel(name: "Trakt", restartOnSeek: true, state: traktScrobbles ? .idle : .stop) { action, percent in
-        guard let found = await target.value else { return }
-        await TraktService.shared.scrobble(action.path, target: found, progress: percent)
+      channels.append(ScrobbleChannel(tracker: .trakt, restartOnSeek: true, state: traktScrobbles ? .idle : .stop) { action, percent in
+        guard let found = await target.value else { return nil }
+        return await TraktService.shared.scrobble(action.path, target: found, progress: percent)
       })
     }
     if SimklService.shared.isConnected && settings.simklScrobble {
       let target = Task { @MainActor in await SimklService.shared.target(for: media, episode: episode) }
-      channels.append(ScrobbleChannel(name: "Simkl", restartOnSeek: false) { action, percent in
-        guard let found = await target.value else { return }
-        await SimklService.shared.scrobble(action, target: found, progress: percent)
+      channels.append(ScrobbleChannel(tracker: .simkl, restartOnSeek: false) { action, percent in
+        guard let found = await target.value else { return nil }
+        return await SimklService.shared.scrobble(action, target: found, progress: percent)
       })
     }
     if MDBListService.shared.isConnected && settings.mdblistScrobble {
       let target = Task { @MainActor in await MDBListService.shared.target(for: media, episode: episode) }
-      channels.append(ScrobbleChannel(name: "MDBList", restartOnSeek: true) { action, percent in
-        guard let found = await target.value else { return }
-        await MDBListService.shared.scrobble(action, target: found, progress: percent)
+      channels.append(ScrobbleChannel(tracker: .mdblist, restartOnSeek: true) { action, percent in
+        guard let found = await target.value else { return nil }
+        return await MDBListService.shared.scrobble(action, target: found, progress: percent)
       })
     }
     return channels
@@ -629,6 +630,12 @@ final class PlaybackSyncSession {
     guard !item.finished else { return }
     item.finished = true
     item.pauseTask?.cancel()
+    // Kept right away: iOS may close the app before the end of the episode. Removed if the tracker is told after all.
+    if !ServiceNetworkMonitor.shared.isOnline, item.duration > 0, item.time / item.duration * 100 >= ScrobbleQueue.watchedPercent {
+      for channel in item.scrobbles where channel.state == .start || channel.state == .pause {
+        ScrobbleQueue.shared.add(channel.tracker, item.media, item.episode)
+      }
+    }
     guard service.noteService(item.media) != nil else { return }
     let service = self.service
     Task { @MainActor in
@@ -673,7 +680,15 @@ final class PlaybackSyncSession {
     guard previous != .stop else { return }
     let percent = progress ?? (item.duration > 0 ? item.time / item.duration * 100 : 0)
     AppLog.debug(.library, "Scrobble \(action.action) of \(item.media.title.display()) episode \(item.episode.number) at \(Int(percent.isFinite ? percent : 0)) %")
-    await channel.send(action.action, percent)
+    let status = await channel.send(action.action, percent)
+    guard action == .stop, percent >= ScrobbleQueue.watchedPercent else { return }
+    let isOnline = ServiceNetworkMonitor.shared.isOnline
+    // Without a connection the tracker's id of the episode may not even be known.
+    switch status.map(ScrobbleQueue.outcome) ?? (isOnline ? .unknown : .later) {
+    case .sent: ScrobbleQueue.shared.remove(channel.tracker, item.media, item.episode)
+    case .later: ScrobbleQueue.shared.add(channel.tracker, item.media, item.episode)
+    case .unknown: break
+    }
   }
 
   /// "Resume at 12:34 (from PC)" when the note (anime) or Trakt (shows and movies) has a newer position for this

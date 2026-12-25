@@ -3,8 +3,7 @@ import UIKit
 
 // modals/details/components/EpisodeList.svelte: episode list of the details (thumbnail, number and title,
 // length, summary, air date, watch progress, filler / recap mark, completed / next / unreleased states,
-// Dub / Sub airing rows with the Card Audio setting), reverse order, season picker for TMDB shows, "Mark as watched" for
-// the movies and series of My Lists. Tap plays the episode, long press opens the extension picker.
+// Dub / Sub airing rows with the Card Audio setting), reverse order, season picker for TMDB shows, "Mark as watched". Tap plays the episode, long press opens the extension picker.
 
 @MainActor
 struct BrowseDetailEpisodes: View {
@@ -40,7 +39,7 @@ struct BrowseDetailEpisodes: View {
           ForEach(model.displayedEpisodes(now: now)) { episode in
             // Spoiler protection (Core/SpoilerProtection.swift), counted like the list progress.
             let spoilers = EpisodeSpoilers(entry: entry, episode: episode.number + zeroOffset, values: spoilerValues)
-            let mark = seen.map { LibraryEpisodeMark(media: media, episode: episode.number, seenEpisodes: $0) }
+            let mark = seen.map { LibraryEpisodeMark(media: media, episode: episode.number + zeroOffset, seenEpisodes: $0) }
             BrowseEpisodeRow(
               media: media,
               episode: episode,
@@ -138,7 +137,7 @@ struct BrowseEpisodeRow: View {
   var dub: DubEpisodeAiring? = nil
   /// Spoiler protection: blurred thumbnail, no duration, description placeholder (the title is replaced by the list).
   var spoilers: EpisodeSpoilers = .none
-  /// "Mark as watched" of the movies and series of My Lists, nil for anime.
+  /// "Mark as watched", nil when the title can't be on a list (no account).
   var mark: LibraryEpisodeMark? = nil
 
   private var unreleased: Bool {

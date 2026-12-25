@@ -105,6 +105,8 @@ struct ListEntryInput: Hashable {
   var repeatCount: Int?
   var startedAt: FuzzyDate?
   var completedAt: FuzzyDate?
+  /// Missing dates are erased on AniList instead of kept (undo of a completion).
+  var clearsDates = false
 }
 
 /// List entry of another profile kept in sync (read before an automatic update, so it is never lowered).
@@ -610,6 +612,11 @@ final class AniListService: @unchecked Sendable {
     if let score = input.scoreRaw { variables["score"] = score }
     if let startedAt = input.startedAt, !startedAt.isEmpty { variables["startedAt"] = startedAt.graphQL }
     if let completedAt = input.completedAt, !completedAt.isEmpty { variables["completedAt"] = completedAt.graphQL }
+    if input.clearsDates {
+      let none: [String: Any] = ["year": NSNull(), "month": NSNull(), "day": NSNull()]
+      if variables["startedAt"] == nil { variables["startedAt"] = none }
+      if variables["completedAt"] == nil { variables["completedAt"] = none }
+    }
     let json = try await request(Self.saveEntryMutation, variables: variables, token: token)
     let data = try dataObject(json)
     guard let saved = data.dict("SaveMediaListEntry"), let status = ListStatus(rawValue: saved.string("status") ?? "") else {

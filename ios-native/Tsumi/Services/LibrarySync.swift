@@ -104,6 +104,13 @@ final class LibrarySync {
     LibraryTracker.allCases.filter { Self.isActive($0) }
   }
 
+  /// Whether the episodes watched of a title reach a tracker through My Lists, with their own queue.
+  func tells(_ tracker: LibraryTracker, about media: Media) -> Bool {
+    guard AppSettings.shared.values.playerAutocomplete, Self.isActive(tracker), LibraryStore.isTrackable(media),
+          let key = LibraryLogic.libraryKey(media) else { return false }
+    return !Self.isAnime(key)
+  }
+
   var isBusy: Bool {
     activeTrackers.contains { status($0).busy }
   }
@@ -695,6 +702,7 @@ final class LibrarySync {
   /// The user disconnected a tracker: what it knew and the changes waiting for it belong to that account. Kept, they
   /// would be applied to (and sent to) the next one when its name could not be read.
   func forget(_ tracker: LibraryTracker) {
+    ScrobbleQueue.shared.forget(tracker)
     loadIfNeeded()
     guard isLoaded else { return }
     file.trackers[tracker.rawValue] = nil

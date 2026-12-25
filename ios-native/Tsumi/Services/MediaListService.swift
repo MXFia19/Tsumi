@@ -278,6 +278,8 @@ final class MediaListService {
         if let key = cacheKey {
           await DiskCache.shared.set(key, fresh, ttl: 14 * 60)
         }
+        // The changes still waiting for the connection are not in the answer.
+        DownloadProgressQueue.shared.showWaitingChanges()
         return
       } catch {
         AppLog.failure(.library, "Loading the \(account.viewer.service.rawValue) lists", error)
@@ -285,15 +287,6 @@ final class MediaListService {
         return
       }
     }
-  }
-
-  /// Whether the MyAnimeList list of `account` is loaded (downloaded once when it is not). MyAnimeList entries
-  /// only come from that list: without it an existing entry looks missing.
-  private func hasMALList(_ account: AccountProfile) async -> Bool {
-    func loaded() -> Bool { lists?.service == .myanimelist && lists?.userId == account.viewer.id }
-    if loaded() { return true }
-    await refresh()
-    return loaded()
   }
 
   private func apply(_ value: UserLists?) {
@@ -398,7 +391,7 @@ final class MediaListService {
     let scoreChanged = score.rounded() != (existing?.score ?? 0).rounded()
     let repeatChanged = repeatValue != (existing?.repeatCount ?? 0)
     let maxEpisode = AnimeHelpers.maxEpisode(current)
-    let description = "Title: \(AniListService.shared.title(current))\nStatus: \(status.label)\nEpisode: \(progress) / \(maxEpisode > 0 ? String(maxEpisode) : "?")\(score != 0 ? "\nYour Score: \(Self.scoreText(score))" : "")"
+    let description = describe(current, status: status, progress: progress, score: score)
     if existing?.status == status && existing?.progress == progress && !scoreChanged && !repeatChanged {
       ServiceMessages.shared.post(.warning, "No Changes to List", description)
       return false
@@ -406,14 +399,20 @@ final class MediaListService {
     let sentScore: Double? = scoreChanged ? score : nil
     let sentRepeat: Int? = repeatChanged ? repeatValue : nil
     let input = makeInput(current, status: status, progress: progress, score: sentScore, repeatCount: sentRepeat, account: account)
-    let success = await performSave(current, input: input, account: account)
-    if success {
+    switch await saveOrQueue(current, input: input, account: account) {
+    case .saved:
+      ServiceMessages.shared.dismiss(topic: Self.topic(current))
       ServiceMessages.shared.post(.success, "List Updated", description)
-    } else {
+      await syncProfiles(current, status: status, progress: progress, score: sentScore, repeatCount: sentRepeat, delete: false, description: description, startedAt: input.startedAt, completedAt: input.completedAt)
+      return true
+    case .queued:
+      ServiceMessages.shared.dismiss(topic: Self.topic(current))
+      ServiceMessages.shared.post(.warning, Self.queuedTitle, "\(description)\n\(Self.queuedText(account))")
+      return true
+    case .refused:
       ServiceMessages.shared.post(.error, "Failed to Update List", description)
+      return false
     }
-    await syncProfiles(current, status: status, progress: progress, score: sentScore, repeatCount: sentRepeat, delete: false, description: description, startedAt: input.startedAt, completedAt: input.completedAt)
-    return success
   }
 
   /// Scoring.svelte deleteEntry.
@@ -422,32 +421,20 @@ final class MediaListService {
     guard let account = AccountStore.shared.current else { return false }
     let current = MediaStore.shared.media(media.id) ?? media
     guard entry(for: current) != nil else { return false }
-    AppLog.info(.library, "Removing \(current.title.display()) from the \(account.viewer.service.rawValue) list")
     let description = "\(AniListService.shared.title(current)) has been deleted from your list."
-    var success = false
-    do {
-      if account.isAniList {
-        let listEntryId = MediaStore.shared.extras(current.id)?.listEntryId ?? item(for: current)?.listEntryId
-        if let listEntryId {
-          success = try await AniListService.shared.deleteEntry(listEntryId: listEntryId)
-        }
-      } else if let malId = current.malId {
-        success = try await MyAnimeListService.shared.deleteEntry(malId: malId)
-      }
-    } catch {
-      AppLog.failure(.library, "Removing \(current.id) from the list", error)
-      success = false
-    }
-    if success {
-      MediaStore.shared.setListEntry(current.id, entry: nil)
-      removeLocal(current)
+    ServiceMessages.shared.dismiss(topic: Self.topic(current))
+    switch await deleteOrQueue(current, account: account) {
+    case .saved:
       ServiceMessages.shared.post(.warning, "List Updated", description)
-      if account.viewer.service == .myanimelist { scheduleMALRefresh() }
-    } else {
+      await syncProfiles(current, status: .current, progress: 0, score: nil, repeatCount: nil, delete: true, description: description)
+      return true
+    case .queued:
+      ServiceMessages.shared.post(.warning, Self.queuedTitle, "\(description)\n\(Self.queuedText(account))")
+      return true
+    case .refused:
       ServiceMessages.shared.post(.error, "Failed to Update List", description)
+      return false
     }
-    await syncProfiles(current, status: .current, progress: 0, score: nil, repeatCount: nil, delete: true, description: description)
-    return success
   }
 
   /// anime.js setStatus: changes the status keeping the score / repeat count (neither is sent, no toast).
@@ -457,79 +444,419 @@ final class MediaListService {
     let current = MediaStore.shared.media(media.id) ?? media
     let existing = entry(for: current)
     let input = makeInput(current, status: status, progress: progress ?? existing?.progress ?? 0, score: nil, repeatCount: nil, account: account)
-    return await performSave(current, input: input, account: account)
+    return await saveOrQueue(current, input: input, account: account) != .refused
   }
 
-  /// Helper.updateEntry: automatic progress update after an episode was watched (playerAutocomplete).
-  /// Returns false when the update failed and is worth retrying (offline progress queue), true when it was saved
-  /// or there was nothing to update. The score is never sent (it is read rounded), so it never changes here.
-  @discardableResult
-  func updateAfterWatching(_ media: Media, episode: Int?, failed: Bool = false) async -> Bool {
-    // Nothing to update for a Sora module result played as it is (true: not worth queuing either).
+  /// "Mark as watched up to here" / "Mark as not watched from here" of the episode list: `progress` episodes watched,
+  /// counted like the list (an episode 0 counts for one).
+  func markProgress(_ media: Media, _ progress: Int) async {
+    guard !media.isSoraResult, media.source == .anilist, let account = AccountStore.shared.current else { return }
+    let current = MediaStore.shared.media(media.id) ?? media
+    let before = snapshot(current)
+    let maxEpisode = AnimeHelpers.maxEpisode(current)
+    let target = maxEpisode > 0 ? min(max(progress, 0), maxEpisode) : max(progress, 0)
+    // The real episode count: without one, the last aired episode of a running show does not complete it.
+    let total = current.episodes ?? (current.status == .finished ? maxEpisode : 0)
+    let plan = ListEditLogic.marked(before.entry, progress: target, episodes: total, released: current.status != .notYetReleased)
+    var input = makeInput(current, status: plan.status, progress: target, score: nil, repeatCount: plan.repeatCount, account: account)
+    if before.entry?.status == .completed, plan.status != .completed {
+      input.completedAt = nil
+      input.clearsDates = true
+    }
+    let description = describe(current, status: plan.status, progress: target, score: before.entry?.score ?? 0)
+    switch await saveOrQueue(current, input: input, account: account) {
+    case .saved:
+      let sync = Task { @MainActor in
+        _ = await self.syncProfiles(current, status: input.status, progress: target, score: nil, repeatCount: input.repeatCount, delete: false, description: description, startedAt: input.startedAt, completedAt: input.completedAt)
+        return [SyncedEntry]()
+      }
+      let previous = before.entry.map {
+        RemoteListEntry(status: $0.status, progress: $0.progress, repeatCount: $0.repeatCount ?? 0, startedAt: before.startedAt, completedAt: before.completedAt)
+      }
+      offerUndo(Applied(media: current, account: account, previous: previous, input: input, marked: true, sync: sync), description)
+    case .queued:
+      offerUndo(queued: current, before: before, account: account, description)
+    case .refused:
+      ServiceMessages.shared.post(.error, "Failed to Update List", description)
+    }
+  }
+
+  // MARK: Changes that wait for the connection
+
+  /// Answer of the service to a change.
+  enum SaveResult {
+    case saved
+    /// The service answered no: sending it again would not help.
+    case refused
+    /// No connection, server error, expired session: worth sending again.
+    case unreachable
+  }
+
+  enum EditResult {
+    case saved
+    /// Shown on this device and sent later (DownloadProgressQueue).
+    case queued
+    case refused
+  }
+
+  /// Entry of a synced profile before an automatic update.
+  struct SyncedEntry {
+    var profile: AccountProfile
+    var entry: RemoteListEntry?
+  }
+
+  static let queuedTitle = "Saved on This Device"
+
+  static func queuedText(_ account: AccountProfile) -> String {
+    "It will be sent to \(account.isAniList ? "AniList" : "MyAnimeList") when the connection is back."
+  }
+
+  /// Topic of the toasts about a title: a new one takes the place of the last "Undo".
+  static func topic(_ media: Media) -> String { "list-\(media.id)" }
+
+  /// "Title / Status / Episode / Your Score" of the toasts.
+  private func describe(_ media: Media, status: ListStatus, progress: Int, score: Double) -> String {
+    let maxEpisode = AnimeHelpers.maxEpisode(media)
+    let rated = score != 0 ? "\nYour Score: \(Self.scoreText(score))" : ""
+    return "Title: \(AniListService.shared.title(media))\nStatus: \(status.label)\nEpisode: \(progress) / \(maxEpisode > 0 ? String(maxEpisode) : "?")\(rated)"
+  }
+
+  func describe(_ media: Media, _ edit: ListEdit) -> String {
+    describe(media, status: edit.status, progress: edit.progress, score: entry(for: media)?.score ?? 0)
+  }
+
+  /// Whether an error is an answer of the service about the change itself.
+  private static func isRefusal(_ error: Error, _ account: AccountProfile) -> Bool {
+    if account.isAniList, !SessionToken.isAniListTokenUsable(account.token) || ServiceNetworkMonitor.shared.isAniListDown { return false }
+    guard ServiceNetworkMonitor.shared.isOnline else { return false }
+    if case .api(_)? = error as? ServiceError { return true }
+    if case .status(let code, _)? = error as? HTTPError { return code == 400 || code == 404 || code == 422 }
+    return false
+  }
+
+  private static func edit(_ input: ListEntryInput) -> ListEdit {
+    ListEdit(status: input.status, progress: input.progress, scoreRaw: input.scoreRaw, repeatCount: input.repeatCount, startedAt: input.startedAt, completedAt: input.completedAt, clearsDates: input.clearsDates)
+  }
+
+  /// Saves now, or shows the change here and keeps it for later. A title with changes already waiting gets this one
+  /// after them, so that an older change is never sent last.
+  private func saveOrQueue(_ media: Media, input: ListEntryInput, account: AccountProfile) async -> EditResult {
+    let queue = DownloadProgressQueue.shared
+    if !queue.hasWaiting(media) {
+      switch await performSave(media, input: input, account: account) {
+      case .saved: return .saved
+      case .refused: return .refused
+      case .unreachable: break
+      }
+    }
+    queue.enqueue(media, edit: Self.edit(input), account: account.id)
+    showLocally(media, Self.edit(input), account: account)
+    return .queued
+  }
+
+  private func deleteOrQueue(_ media: Media, account: AccountProfile) async -> EditResult {
+    let queue = DownloadProgressQueue.shared
+    if !queue.hasWaiting(media) {
+      switch await performDelete(media, account: account) {
+      case .saved: return .saved
+      case .refused: return .refused
+      case .unreachable: break
+      }
+    }
+    queue.enqueue(media, edit: .delete, account: account.id)
+    showLocally(media, .delete, account: account)
+    return .queued
+  }
+
+  private func performDelete(_ media: Media, account: AccountProfile) async -> SaveResult {
+    AppLog.info(.library, "Removing \(media.title.display()) from the \(account.viewer.service.rawValue) list")
+    do {
+      var removed = true
+      if account.isAniList {
+        var listEntryId = MediaStore.shared.extras(media.id)?.listEntryId ?? item(for: media)?.listEntryId
+        // Not known here (removed on this device while offline): asked, nothing to do when it is already gone.
+        if listEntryId == nil, let mediaId = media.anilistId {
+          listEntryId = try await AniListService.shared.listEntry(mediaId: mediaId, token: account.token)?.id
+        }
+        if let listEntryId {
+          removed = try await AniListService.shared.deleteEntry(listEntryId: listEntryId, token: account.token)
+        }
+      } else if let malId = media.malId {
+        removed = try await MyAnimeListService.shared.deleteEntry(malId: malId, profile: account)
+      } else {
+        return .refused
+      }
+      guard removed else { return .refused }
+    } catch {
+      AppLog.failure(.library, "Removing \(media.id) from the list", error)
+      return Self.isRefusal(error, account) ? .refused : .unreachable
+    }
+    guard AccountStore.shared.current?.id == account.id else { return .saved }
+    MediaStore.shared.setListEntry(media.id, entry: nil)
+    removeLocal(media)
+    if account.viewer.service == .myanimelist { scheduleMALRefresh() }
+    return .saved
+  }
+
+  /// Sends a change that waited (DownloadProgressQueue), without toast.
+  func send(_ media: Media, _ edit: ListEdit, account: AccountProfile) async -> SaveResult {
+    if edit.isDelete {
+      let result = await performDelete(media, account: account)
+      if result == .saved {
+        await syncProfiles(media, status: .current, progress: 0, score: nil, repeatCount: nil, delete: true, description: AniListService.shared.title(media))
+      }
+      return result
+    }
+    let input = ListEntryInput(anilistId: media.anilistId, malId: media.malId, status: edit.status, progress: edit.progress, scoreRaw: edit.scoreRaw, repeatCount: edit.repeatCount, startedAt: edit.startedAt, completedAt: edit.completedAt, clearsDates: edit.clearsDates)
+    let result = await performSave(media, input: input, account: account)
+    if result == .saved {
+      let score = edit.scoreRaw.map { account.isAniList ? Double($0) / 10 : Double($0) }
+      await syncProfiles(media, status: edit.status, progress: edit.progress, score: score, repeatCount: edit.repeatCount, delete: false, description: describe(media, edit), startedAt: edit.startedAt, completedAt: edit.completedAt)
+    }
+    return result
+  }
+
+  /// Shows a waiting change in the lists of this device.
+  func showLocally(_ media: Media, _ edit: ListEdit, account: AccountProfile) {
+    guard AccountStore.shared.current?.id == account.id else { return }
+    if edit.isDelete {
+      MediaStore.shared.setListEntry(media.id, entry: nil)
+      removeLocal(media)
+      return
+    }
+    let previous = entry(for: media)
+    let score = edit.scoreRaw.map { account.isAniList ? Double($0) / 10 : Double($0) } ?? previous?.score
+    let shown = ListEntry(status: edit.status, progress: edit.progress, score: score, repeatCount: edit.repeatCount ?? previous?.repeatCount, updatedAt: Date())
+    MediaStore.shared.setListEntry(media.id, entry: shown) { extras in
+      extras.startedAt = edit.startedAt
+      extras.completedAt = edit.completedAt
+    }
+    updateLocal(media, entry: shown, listEntryId: nil, startedAt: edit.startedAt, completedAt: edit.completedAt)
+  }
+
+  /// What this device shows for a title, to put it back when a waiting change is undone.
+  struct LocalSnapshot {
+    var entry: ListEntry?
+    var listEntryId: Int?
+    var startedAt: FuzzyDate?
+    var completedAt: FuzzyDate?
+    var item: UserListItem?
+  }
+
+  func snapshot(_ media: Media) -> LocalSnapshot {
+    let extras = MediaStore.shared.extras(for: media)
+    let item = item(for: media)
+    return LocalSnapshot(entry: entry(for: media), listEntryId: extras.listEntryId, startedAt: extras.startedAt ?? item?.startedAt, completedAt: extras.completedAt ?? item?.completedAt, item: item)
+  }
+
+  private func restore(_ media: Media, _ before: LocalSnapshot) {
+    MediaStore.shared.setListEntry(media.id, entry: before.entry) { extras in
+      extras.listEntryId = before.listEntryId
+      extras.startedAt = before.startedAt
+      extras.completedAt = before.completedAt
+    }
+    removeLocal(media)
+    guard let item = before.item, var current = lists else { return }
+    current.items.insert(item, at: 0)
+    apply(current)
+    persist()
+  }
+
+  // MARK: Undo
+
+  /// A change that was sent, with what is needed to take it back.
+  private struct Applied {
+    var media: Media
+    var account: AccountProfile
+    /// The entry before it, nil when the title was not on the list.
+    var previous: RemoteListEntry?
+    var input: ListEntryInput
+    /// Chosen in the episode list: the synced profiles got the same change. Otherwise `sync` gives their entries.
+    var marked: Bool
+    var sync: Task<[SyncedEntry], Never>
+  }
+
+  private func offerUndo(_ applied: Applied, _ description: String) {
+    ServiceMessages.shared.post(.success, "List Updated", description, actionLabel: "Undo", topic: Self.topic(applied.media)) {
+      Task { @MainActor in await MediaListService.shared.undo(applied) }
+    }
+  }
+
+  /// Same for a change that waits for the connection: taken out of the queue, nothing is sent.
+  /// `episode`: the one watched, whose scrobbles may wait too.
+  func offerUndo(queued media: Media, before: LocalSnapshot, account: AccountProfile, episode: Int? = nil, _ description: String) {
+    let key = DownloadProgressQueue.shared.lastKey(media)
+    ServiceMessages.shared.post(.warning, Self.queuedTitle, "\(description)\n\(Self.queuedText(account))", actionLabel: "Undo", topic: Self.topic(media)) {
+      guard AccountStore.shared.current?.id == account.id, let key, DownloadProgressQueue.shared.remove(key) else {
+        ServiceMessages.shared.post(.warning, "Too Late to Undo", "The change was sent meanwhile. You can still edit it in the list editor.")
+        return
+      }
+      if let episode { ScrobbleQueue.shared.withdraw(media, episode: episode) }
+      MediaListService.shared.restore(media, before)
+      ServiceMessages.shared.post(.success, "Change Undone", AniListService.shared.title(media))
+    }
+  }
+
+  private func undo(_ applied: Applied) async {
+    let media = applied.media
+    let title = AniListService.shared.title(media)
+    let now = entry(for: media)
+    guard AccountStore.shared.current?.id == applied.account.id, now?.status == applied.input.status, now?.progress == applied.input.progress else {
+      ServiceMessages.shared.post(.warning, "Too Late to Undo", "\(title) changed meanwhile. You can still edit it in the list editor.")
+      return
+    }
+    // The synced profiles first get the change, then its undo.
+    let synced = await applied.sync.value
+    let result: EditResult
+    if let previous = applied.previous {
+      result = await saveOrQueue(media, input: Self.input(media, previous), account: applied.account)
+    } else {
+      result = await deleteOrQueue(media, account: applied.account)
+    }
+    if result == .refused {
+      ServiceMessages.shared.post(.error, "Failed to Undo", title)
+      return
+    }
+    if applied.marked {
+      // A waiting undo is sent to the synced profiles with the rest (`send`).
+      if result == .saved {
+        let previous = applied.previous
+        await syncProfiles(media, status: previous?.status ?? .current, progress: previous?.progress ?? 0, score: nil, repeatCount: previous?.repeatCount, delete: previous == nil, description: title, startedAt: previous?.startedAt, completedAt: previous?.completedAt)
+      }
+    } else {
+      for change in synced { await undoSynced(media, change) }
+    }
+    ServiceMessages.shared.post(.success, "Change Undone", title)
+  }
+
+  private static func input(_ media: Media, _ entry: RemoteListEntry) -> ListEntryInput {
+    ListEntryInput(anilistId: media.anilistId, malId: media.malId, status: entry.status, progress: entry.progress, scoreRaw: nil, repeatCount: entry.repeatCount, startedAt: entry.startedAt, completedAt: entry.completedAt, clearsDates: true)
+  }
+
+  /// Puts the entry of a synced profile back.
+  private func undoSynced(_ media: Media, _ change: SyncedEntry) async {
+    let profile = change.profile
+    do {
+      if let previous = change.entry {
+        let input = Self.input(media, previous)
+        if profile.isAniList {
+          _ = try await AniListService.shared.saveEntry(input, token: profile.token)
+        } else if let malId = media.malId {
+          _ = try await MyAnimeListService.shared.saveEntry(malId: malId, input: input, profile: profile)
+        }
+      } else if profile.isAniList {
+        guard let mediaId = media.anilistId, let id = try await AniListService.shared.listEntry(mediaId: mediaId, token: profile.token)?.id else { return }
+        _ = try await AniListService.shared.deleteEntry(listEntryId: id, token: profile.token)
+      } else if let malId = media.malId {
+        _ = try await MyAnimeListService.shared.deleteEntry(malId: malId, profile: profile)
+      }
+    } catch {
+      AppLog.failure(.library, "Undoing the change of a synced profile", error)
+      ServiceMessages.shared.post(.error, "Failed to Undo for \(profile.viewer.name)", AniListService.shared.title(media))
+    }
+  }
+
+  // MARK: Progress after watching
+
+  enum WatchMode {
+    /// Right after the episode.
+    case live
+    /// Sent from the queue: no toast (the queue posts one for all of them).
+    case replay
+    /// Only works out what changes, for an update that has to wait its turn.
+    case plan
+  }
+
+  enum WatchResult {
+    /// Saved, or nothing to change.
+    case done
+    /// To send later. `ListEdit`: what to show meanwhile, nil when it is not known.
+    case unsent(ListEdit?)
+    case refused
+  }
+
+  /// Helper.updateEntry: automatic progress update after an episode was watched (playerAutocomplete). The score is
+  /// never sent (it is read rounded), so it never changes here.
+  func updateAfterWatching(_ media: Media, episode: Int, mode: WatchMode = .live) async -> WatchResult {
+    // Nothing to update for a Sora module result played as it is.
     guard !media.isSoraResult, let account = AccountStore.shared.current, media.source == .anilist,
-          let anilistId = media.anilistId else { return true }
-    if failed {
-      ServiceMessages.shared.post(.error, "Failed to Update Progress", "The currently playing media failed to be identified, episode progress will not be updated.")
-      return true
-    }
-    // MyAnimeList entries come from its list (the AniList media carry none): with the list missing (failed
-    // download), an existing entry would look new and be overwritten as "watching" from today.
-    if !account.isAniList, !(await hasMALList(account)) {
-      ServiceMessages.shared.post(.error, "Failed to Update Progress", "Your MyAnimeList list could not be loaded: the episode progress will be sent later.")
-      return false
-    }
+          let anilistId = media.anilistId else { return .done }
+    let online = ServiceNetworkMonitor.shared.isOnline
     let cached = await AniListService.shared.requestMedia(id: anilistId) ?? media
-    if cached.status == .cancelled { return true }
+    if cached.status == .cancelled { return .done }
+    if !account.isAniList, cached.malId == nil {
+      AppLog.warning(.library, "\(cached.title.display()) has no MyAnimeList id: its progress can't be saved there")
+      return .done
+    }
     let zeroEpisode = await AnimeHelpers.hasZeroEpisode(cached) != nil
-    let singleEpisode = ((cached.episodes == nil && (episode == nil || episode == 1)) || (cached.format == .movie && cached.episodes == 1)) ? 1 : 0
-    let watched = episode.flatMap { $0 != 0 ? $0 : nil } ?? singleEpisode
+    let singleEpisode = ((cached.episodes == nil && episode == 1) || (cached.format == .movie && cached.episodes == 1)) ? 1 : 0
+    let watched = episode != 0 ? episode : singleEpisode
     let videoEpisode = watched + (zeroEpisode ? 1 : 0)
     let maxEpisode = AnimeHelpers.maxEpisode(cached)
     let mediaEpisode = maxEpisode > 0 ? maxEpisode : singleEpisode
-    guard videoEpisode > 0, mediaEpisode > 0, videoEpisode <= mediaEpisode else { return true }
-    var existing = entry(for: cached)
+    guard videoEpisode > 0, mediaEpisode > 0, videoEpisode <= mediaEpisode else {
+      // Offline, the title or its episode 0 may only not be known yet.
+      return online ? .done : .unsent(nil)
+    }
     // The entry may have moved on another device since the list was loaded: the service's own copy decides, so its
-    // progress is never lowered. Unreadable: the local copy, as before.
-    if !account.isAniList || SessionToken.isAniListTokenUsable(account.token) {
+    // progress is never lowered.
+    let local = entry(for: cached)
+    var remote: RemoteListEntry?
+    var isRead = false
+    if mode != .plan, online, !account.isAniList || SessionToken.isAniListTokenUsable(account.token) {
       do {
-        let local = existing
-        existing = try await remoteEntry(cached, profile: account).map {
-          ListEntry(status: $0.status, progress: $0.progress, score: local?.score, repeatCount: $0.repeatCount, updatedAt: local?.updatedAt)
-        }
-        if existing?.progress != local?.progress || existing?.status != local?.status {
-          AppLog.info(.library, "\(cached.title.display()) changed on another device: episode \(existing?.progress ?? 0) there, \(local?.progress ?? 0) here")
-          Task { await refresh() }
-        }
+        remote = try await remoteEntry(cached, profile: account)
+        isRead = true
       } catch {
         AppLog.failure(.library, "Reading the entry of \(cached.id) before its update", error, level: .warning)
       }
     }
-    guard AccountStore.shared.current?.id == account.id else { return false }
-    let baseStatus: ListStatus = existing?.status == .repeating ? .repeating : .current
+    guard AccountStore.shared.current?.id == account.id else { return .unsent(nil) }
+    guard isRead else {
+      // This device already shows the change of a waiting update: it can't tell whether it was sent.
+      if mode == .replay { return .unsent(nil) }
+      guard let plan = Self.watchPlan(local, episode: videoEpisode, of: mediaEpisode, single: singleEpisode == 1, media: cached) else { return .done }
+      return .unsent(Self.edit(makeInput(cached, status: plan.status, progress: videoEpisode, score: nil, repeatCount: plan.repeatCount, account: account)))
+    }
+    let existing = remote.map {
+      ListEntry(status: $0.status, progress: $0.progress, score: local?.score, repeatCount: $0.repeatCount, updatedAt: local?.updatedAt)
+    }
+    if mode == .live, existing?.progress != local?.progress || existing?.status != local?.status {
+      AppLog.info(.library, "\(cached.title.display()) changed on another device: episode \(existing?.progress ?? 0) there, \(local?.progress ?? 0) here")
+      Task { await refresh() }
+    }
+    guard let plan = Self.watchPlan(existing, episode: videoEpisode, of: mediaEpisode, single: singleEpisode == 1, media: cached) else { return .done }
+    let input = makeInput(cached, status: plan.status, progress: videoEpisode, score: nil, repeatCount: plan.repeatCount, account: account)
+    let description = describe(cached, status: plan.status, progress: videoEpisode, score: existing?.score ?? 0)
+    switch await performSave(cached, input: input, account: account) {
+    case .saved: break
+    case .refused: return .refused
+    case .unreachable: return .unsent(mode == .replay ? nil : Self.edit(input))
+    }
+    let sync = Task { @MainActor in
+      await self.syncProfiles(cached, status: plan.status, progress: videoEpisode, score: nil, repeatCount: nil, delete: false, automatic: true, description: description, startedAt: input.startedAt, completedAt: input.completedAt)
+    }
+    if mode == .live {
+      offerUndo(Applied(media: cached, account: account, previous: remote, input: input, marked: false, sync: sync), description)
+    }
+    _ = await sync.value
+    return .done
+  }
+
+  /// What a watched episode changes, nil when nothing: already there or further.
+  private static func watchPlan(_ existing: ListEntry?, episode: Int, of episodes: Int, single: Bool, media: Media) -> (status: ListStatus, repeatCount: Int?)? {
     if let progress = existing?.progress {
-      if progress > videoEpisode { return true }
-      if progress == videoEpisode && videoEpisode != mediaEpisode && singleEpisode == 0 { return true }
+      if progress > episode { return nil }
+      if progress == episode && episode != episodes && !single { return nil }
     }
-    var status = baseStatus
-    var repeatCount = existing?.repeatCount ?? 0
-    if videoEpisode == mediaEpisode && cached.status != .notYetReleased {
+    var status: ListStatus = existing?.status == .repeating ? .repeating : .current
+    var repeatCount: Int?
+    if episode == episodes && media.status != .notYetReleased {
       status = .completed
-      if existing?.status == .repeating { repeatCount += 1 }
+      if existing?.status == .repeating { repeatCount = (existing?.repeatCount ?? 0) + 1 }
     }
-    let score = existing?.score ?? 0
-    let repeatChanged = (existing?.repeatCount ?? 0) != repeatCount
-    let changed = existing?.status != status || existing?.progress != videoEpisode || repeatChanged
-    guard changed else { return true }
-    let input = makeInput(cached, status: status, progress: videoEpisode, score: nil, repeatCount: repeatChanged ? repeatCount : nil, account: account)
-    let description = "Title: \(AniListService.shared.title(cached))\nStatus: \(status.label)\nEpisode: \(videoEpisode) / \(maxEpisode > 0 ? String(maxEpisode) : "?")\(score != 0 ? "\nYour Score: \(Self.scoreText(score))" : "")"
-    let success = await performSave(cached, input: input, account: account)
-    if success {
-      ServiceMessages.shared.post(.success, "List Updated", description)
-    } else {
-      ServiceMessages.shared.post(.error, "Failed to Update List", description)
-    }
-    await syncProfiles(cached, status: status, progress: videoEpisode, score: nil, repeatCount: nil, delete: false, automatic: true, description: description, startedAt: input.startedAt, completedAt: input.completedAt)
-    return success
+    guard existing?.status != status || existing?.progress != episode || repeatCount != nil else { return nil }
+    return (status, repeatCount)
   }
 
   /// playMedia: episode to start from (continues after the progress, zero episode aware).
@@ -569,13 +896,13 @@ final class MediaListService {
   }
 
   /// Helper.entry for the current account; updates the store and the local lists (only after a successful save).
-  private func performSave(_ media: Media, input: ListEntryInput, account: AccountProfile) async -> Bool {
+  private func performSave(_ media: Media, input: ListEntryInput, account: AccountProfile) async -> SaveResult {
     AppLog.info(.library, "Saving \(media.title.display()) on \(account.viewer.service.rawValue): \(input.status.rawValue), episode \(input.progress)")
     do {
       if account.isAniList {
         let saved = try await AniListService.shared.saveEntry(input, token: account.token)
         // Another profile was chosen meanwhile: saved for the right one, but not to show in this one's list.
-        guard AccountStore.shared.current?.id == account.id else { return true }
+        guard AccountStore.shared.current?.id == account.id else { return .saved }
         MediaStore.shared.setListEntry(media.id, entry: saved.listEntry) { extras in
           extras.listEntryId = saved.id ?? extras.listEntryId
           extras.startedAt = saved.startedAt
@@ -583,11 +910,11 @@ final class MediaListService {
         }
         updateLocal(media, entry: saved.listEntry, listEntryId: saved.id, startedAt: saved.startedAt, completedAt: saved.completedAt)
       } else {
-        guard let malId = media.malId else { return false }
+        guard let malId = media.malId else { return .refused }
         let previous = entry(for: media)
         let ok = try await MyAnimeListService.shared.saveEntry(malId: malId, input: input, profile: account)
-        guard ok else { return false }
-        guard AccountStore.shared.current?.id == account.id else { return true }
+        guard ok else { return .refused }
+        guard AccountStore.shared.current?.id == account.id else { return .saved }
         // Fields left out of the request kept their stored values.
         let score = input.scoreRaw.map { Double($0) } ?? previous?.score
         let repeatCount = input.repeatCount ?? previous?.repeatCount
@@ -600,23 +927,27 @@ final class MediaListService {
         scheduleMALRefresh()
       }
       AppNotificationsService.shared.markRead(mediaId: media.anilistId, episode: input.progress, episodes: media.episodes)
-      return true
+      return .saved
     } catch {
       AppLog.failure(.library, "Saving the list entry of \(media.id)", error)
       lastError = error.localizedDescription
-      return false
+      return Self.isRefusal(error, account) ? .refused : .unreachable
     }
   }
 
   /// Syncs a change to the other profiles whose "Sync List Entries" switch is on. The entry's dates are the
   /// ones sent for the current account (Scoring.svelte / helper.js `...variables`), so a synced profile keeps
   /// the real start / completion dates instead of getting today. `score` / `repeatCount` nil are not sent.
-  /// `automatic` (progress after watching): each profile's own entry is read first and never lowered.
-  private func syncProfiles(_ media: Media, status: ListStatus, progress: Int, score: Double?, repeatCount: Int?, delete: Bool, automatic: Bool = false, description: String, startedAt: FuzzyDate? = nil, completedAt: FuzzyDate? = nil) async {
+  /// `automatic` (progress after watching): each profile's own entry is read first and never lowered. Returns what those
+  /// entries were (automatic updates only), for the undo.
+  @discardableResult
+  private func syncProfiles(_ media: Media, status: ListStatus, progress: Int, score: Double?, repeatCount: Int?, delete: Bool, automatic: Bool = false, description: String, startedAt: FuzzyDate? = nil, completedAt: FuzzyDate? = nil) async -> [SyncedEntry] {
+    var replaced: [SyncedEntry] = []
     let store = AccountStore.shared
     let targets = store.others.filter { store.syncIds.contains($0.viewer.id) && !$0.reauth }
     for profile in targets {
       var success = false
+      var before: SyncedEntry?
       do {
         if delete {
           if profile.isAniList {
@@ -637,6 +968,7 @@ final class MediaListService {
           if automatic {
             let theirs = try await remoteEntry(media, profile: profile)
             guard let plan = Self.automaticSync(theirs, status: status, progress: progress) else { continue }
+            before = SyncedEntry(profile: profile, entry: theirs)
             targetStatus = plan.status
             targetRepeat = plan.repeatCount
             if let theirs {
@@ -662,8 +994,11 @@ final class MediaListService {
       if !success {
         let service = profile.isAniList ? "AniList" : "MyAnimeList"
         ServiceMessages.shared.post(.error, "Failed to Update List for \(profile.viewer.name) (\(service))", description)
+      } else if let before {
+        replaced.append(before)
       }
     }
+    return replaced
   }
 
   /// List entry of `media` on another profile (nil: not on its list). Throws when it could not be read.

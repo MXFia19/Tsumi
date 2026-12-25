@@ -13,8 +13,9 @@ struct PlayerSubtitleCanvas: View {
 
   var body: some View {
     let cues = controller.activeSubtitleCues
-    let plain = cues.filter { $0.ass == nil }
-    let styled = cues.filter { $0.ass != nil }
+    let style = PlayerSubtitleStyle.current
+    let plain = cues.filter { style.isPlain($0) }
+    let styled = cues.filter { !style.isPlain($0) }
     ZStack {
       if !styled.isEmpty {
         PlayerASSLayer(controller: controller, cues: styled, raised: raised)
@@ -22,7 +23,7 @@ struct PlayerSubtitleCanvas: View {
       }
       if !plain.isEmpty {
         GeometryReader { proxy in
-          PlayerSubtitleOverlay(cues: plain, size: proxy.size, raised: raised)
+          PlayerSubtitleOverlay(cues: plain, size: proxy.size, raised: raised, style: style)
         }
       }
     }
@@ -309,7 +310,7 @@ extension PlayerASSColor {
 /// Draws the active external subtitle cues onto a video frame (the Svelte screenshot composites the JASSUB
 /// canvas over the frame). The frame is the video rect, so ASS script coordinates map to the whole image.
 enum PlayerSubtitleBurner {
-  static func render(_ frame: CGImage, cues: [PlayerSubtitleCue], time: Double) -> UIImage {
+  static func render(_ frame: CGImage, cues: [PlayerSubtitleCue], time: Double, style: PlayerSubtitleStyle) -> UIImage {
     let size = CGSize(width: frame.width, height: frame.height)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
@@ -319,11 +320,11 @@ enum PlayerSubtitleBurner {
       let bounds = CGRect(origin: .zero, size: size)
       UIImage(cgImage: frame).draw(in: bounds)
       let cgContext = context.cgContext
-      let styled = cues.filter { $0.ass != nil }
+      let styled = cues.filter { !style.isPlain($0) }
       for item in PlayerASSItem.items(styled) {
         drawItem(item, in: bounds, time: time, context: cgContext)
       }
-      drawPlain(cues.filter { $0.ass == nil }, in: bounds)
+      drawPlain(cues.filter { style.isPlain($0) }, in: bounds, style: style)
     }
   }
 
@@ -451,9 +452,9 @@ enum PlayerSubtitleBurner {
   }
 
   /// Plain cues: same look as PlayerSubtitleOverlay (white, black outline, centred, top or bottom).
-  private static func drawPlain(_ cues: [PlayerSubtitleCue], in bounds: CGRect) {
+  private static func drawPlain(_ cues: [PlayerSubtitleCue], in bounds: CGRect, style: PlayerSubtitleStyle) {
     guard !cues.isEmpty else { return }
-    let fontSize = max(15, min(bounds.height, bounds.width * 9 / 16) * 0.055)
+    let fontSize = max(15, min(bounds.height, bounds.width * 9 / 16) * 0.055) * style.scale
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .center
     paragraph.lineBreakMode = .byWordWrapping
@@ -461,7 +462,7 @@ enum PlayerSubtitleBurner {
     func strings(_ cue: PlayerSubtitleCue) -> (fill: NSAttributedString, stroke: NSAttributedString) {
       let textFont = font(name: "", size: fontSize, bold: true, italic: cue.italic)
       let fill = NSAttributedString(string: cue.text, attributes: [
-        .font: textFont, .paragraphStyle: paragraph, .foregroundColor: UIColor.white
+        .font: textFont, .paragraphStyle: paragraph, .foregroundColor: style.color.uiColor
       ])
       let stroke = NSAttributedString(string: cue.text, attributes: [
         .font: textFont, .paragraphStyle: paragraph, .foregroundColor: UIColor.clear,
@@ -469,20 +470,27 @@ enum PlayerSubtitleBurner {
       ])
       return (fill, stroke)
     }
+    func drawBox(_ rect: CGRect) {
+      guard style.background > 0 else { return }
+      UIColor.black.withAlphaComponent(style.background).setFill()
+      UIBezierPath(roundedRect: rect.insetBy(dx: -fontSize * 0.35, dy: 0), cornerRadius: fontSize * 0.15).fill()
+    }
     var top = bounds.minY + bounds.height * 0.04
     for cue in cues where cue.isTop {
       let pair = strings(cue)
       let size = measure(pair.fill, width: width)
       let rect = CGRect(x: bounds.midX - size.width / 2, y: top, width: size.width, height: size.height)
+      drawBox(rect)
       draw(pair.stroke, in: rect)
       draw(pair.fill, in: rect)
       top += size.height
     }
-    var bottom = bounds.maxY - bounds.height * 0.05
+    var bottom = bounds.maxY - bounds.height * (0.05 + style.raise)
     for cue in cues.filter({ !$0.isTop }).reversed() {
       let pair = strings(cue)
       let size = measure(pair.fill, width: width)
       let rect = CGRect(x: bounds.midX - size.width / 2, y: bottom - size.height, width: size.width, height: size.height)
+      drawBox(rect)
       draw(pair.stroke, in: rect)
       draw(pair.fill, in: rect)
       bottom -= size.height

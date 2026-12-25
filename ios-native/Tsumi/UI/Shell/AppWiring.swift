@@ -248,6 +248,9 @@ enum ShellLifecycle {
       // Same for the Discord connection (rich presence).
       DiscordPresence.shared.appBecameActive()
       TsumiWidgetBridge.appBecameActive()
+      // List changes and watched episodes made without a connection.
+      DownloadProgressQueue.shared.checkPending()
+      ScrobbleQueue.shared.checkPending()
       MediaListService.shared.checkIfStale()
       // Movie release alerts: the 6 hour loop does not run while suspended.
       MovieAlertsService.shared.checkIfStale()
@@ -337,6 +340,9 @@ enum ShellBackgroundRefresh {
     }
     let work = Task { @MainActor in
       ShellLaunch.start()
+      // What was watched or changed offline goes out even when the app is not opened again.
+      await DownloadProgressQueue.shared.flush()
+      await ScrobbleQueue.shared.flush()
       await AppNotificationsService.shared.backgroundRefresh()
       // Let the notifications dispatched by the checks reach the queue, then deliver them now.
       try? await Task.sleep(nanoseconds: 500_000_000)
