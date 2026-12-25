@@ -151,6 +151,8 @@ final class MyAnimeListService: @unchecked Sendable {
         }
         return nil
       }
+      // The service is down, which says nothing about the change itself.
+      if method != "GET", response.statusCode >= 500 { throw HTTPError.status(response.statusCode, url) }
       ServiceMessages.send(.error, "Search Failed", "Failed making request to MyAnimeList!\nTry again in a minute.\n\(errorCode ?? String(response.statusCode))")
       return nil
     }
@@ -295,6 +297,14 @@ final class MyAnimeListService: @unchecked Sendable {
     return result is [Any]
   }
 
+  /// No answer because the session has expired: not a refusal of the change.
+  private func checkAnswer(_ result: Any?, _ profile: AccountProfile?) throws {
+    guard result == nil else { return }
+    let snapshot = AccountStore.shared.snapshot
+    let known = ([snapshot.current].compactMap { $0 } + snapshot.others).first { $0.id == (profile ?? snapshot.current)?.id }
+    if let known, known.reauth || failedRefresh.get().contains(known.token) { throw ServiceError.notAuthorized }
+  }
+
   /// PUT anime/{id}/my_list_status. Only the fields given are changed by MyAnimeList: a nil score or rewatch count
   /// keeps the stored one.
   func saveEntry(malId: Int, input: ListEntryInput, profile: AccountProfile? = nil) async throws -> Bool {
@@ -315,12 +325,14 @@ final class MyAnimeListService: @unchecked Sendable {
     if let startDate { form["start_date"] = startDate }
     if let finishDate { form["finish_date"] = finishDate }
     let result = try await request(path: "anime/\(malId)/my_list_status", method: "PUT", form: form, profile: profile)
+    try checkAnswer(result, profile)
     return Self.isSuccess(result)
   }
 
   /// DELETE anime/{id}/my_list_status. A 404 means the entry is already gone, which is what was asked.
   func deleteEntry(malId: Int, profile: AccountProfile? = nil) async throws -> Bool {
     let result = try await request(path: "anime/\(malId)/my_list_status", method: "DELETE", profile: profile)
+    try checkAnswer(result, profile)
     return Self.isSuccess(result) || (result as? [String: Any])?.string("error") == "not_found"
   }
 

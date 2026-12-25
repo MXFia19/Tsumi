@@ -54,7 +54,7 @@ struct PlayerSubtitleStyle: Equatable {
   /// Whether a cue is drawn by the plain overlay.
   func isPlain(_ cue: PlayerSubtitleCue) -> Bool {
     guard let layout = cue.ass else { return true }
-    return overridesStyled && layout.position == nil && !cue.text.isEmpty
+    return overridesStyled && layout.position == nil && !layout.isMiddle && !cue.text.isEmpty
   }
 
   /// Same look for the subtitles of the stream itself, drawn by iOS. Only what differs from the normal look is set, so

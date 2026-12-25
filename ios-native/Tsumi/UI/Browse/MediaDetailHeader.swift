@@ -189,7 +189,7 @@ struct BrowseDetailActions: View {
                 WatchTogetherClient.shared.addToQueue(media: media, episode: episode)
                 return
               }
-              let episode = await MediaListService.shared.startEpisode(for: media)
+              let episode = await MediaListService.shared.startEpisode(for: media, restart: false)
               WatchTogetherClient.shared.addToQueue(media: media, episode: EpisodeRef(number: max(episode, 0)))
             }
           }

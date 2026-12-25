@@ -388,14 +388,14 @@ enum ServiceJSON {
 extension KeyedDecodingContainer {
   func svcLossyInt(_ key: Key) -> Int? {
     if let value = try? decodeIfPresent(Int.self, forKey: key) { return value }
-    if let value = try? decodeIfPresent(Double.self, forKey: key) { return Int(value) }
-    if let value = try? decodeIfPresent(String.self, forKey: key) { return Int(value) ?? Double(value).map { Int($0) } }
+    if let value = try? decodeIfPresent(Double.self, forKey: key) { return Int(exactly: value.rounded(.towardZero)) }
+    if let value = try? decodeIfPresent(String.self, forKey: key) { return Int(value) ?? Double(value).flatMap { Int(exactly: $0.rounded(.towardZero)) } }
     return nil
   }
 
   func svcLossyDouble(_ key: Key) -> Double? {
     if let value = try? decodeIfPresent(Double.self, forKey: key) { return value }
-    if let value = try? decodeIfPresent(String.self, forKey: key) { return Double(value) }
+    if let value = try? decodeIfPresent(String.self, forKey: key) { return Double(value).flatMap { $0.isFinite ? $0 : nil } }
     return nil
   }
 

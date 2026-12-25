@@ -175,7 +175,7 @@ extension SettingsValues {
     playerAutoplay = container.svcLossyBool(.playerAutoplay) ?? playerAutoplay
     playerPause = container.svcLossyBool(.playerPause) ?? playerPause
     playerAutocomplete = container.svcLossyBool(.playerAutocomplete) ?? playerAutocomplete
-    playerAutocompleteThreshold = container.svcLossyInt(.playerAutocompleteThreshold) ?? playerAutocompleteThreshold
+    if let threshold = container.svcLossyInt(.playerAutocompleteThreshold) { playerAutocompleteThreshold = min(max(threshold, 1), 100) }
     playerSeek = container.svcLossyDouble(.playerSeek) ?? playerSeek
     playerSkip = container.svcLossyBool(.playerSkip) ?? playerSkip
     subtitleLanguage = container.settingsValue(String.self, .subtitleLanguage) ?? subtitleLanguage

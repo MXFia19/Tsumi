@@ -454,6 +454,8 @@ final class LibraryStore {
     next.completedAt = before?.completedAt
     next.updatedAt = LibraryLogic.now()
     commit(next)
+    // Its scrobble may still wait for the connection.
+    ScrobbleQueue.shared.withdraw(mediaKey: LibraryLogic.mediaKey(saved), episode: saved.progress)
     ServiceMessages.shared.post(.success, "Change Undone", title)
   }
 

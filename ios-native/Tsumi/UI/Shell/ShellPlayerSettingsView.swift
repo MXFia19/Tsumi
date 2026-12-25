@@ -116,7 +116,7 @@ struct ShellStreamingQualitySection: View {
       )
       ShellSettingPicker(
         title: "Highest Quality on Mobile Data",
-        description: "Lower it to use less of your data plan.",
+        description: "Lower it to use less of your data plan. It can't go above the one set just before.",
         options: PlayerQualityLimit.mobileOptions.map { ShellOption($0.0, $0.1) },
         selection: ShellBind.value(\.streamQualityMobile)
       )

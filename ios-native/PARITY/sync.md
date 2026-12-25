@@ -49,3 +49,4 @@ Device names written in the line: `PC` (Windows / Linux), `Mac`, `iPhone`, `iPad
 - **Undo** on the "List Updated" toast (`MediaListService.undo`, `LibraryStore.undo`).
 - **Offline scrobbles**: `ScrobbleQueue` sends the episodes finished offline to Trakt, Simkl and MDBList.
 - **Mark an anime episode as watched** from the episode list (`MediaListService.markProgress`).
+- **Offline positions**: `PositionQueue` writes where an episode was stopped offline (list note, Trakt).

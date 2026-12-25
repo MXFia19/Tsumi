@@ -150,7 +150,7 @@ struct NotificationsView: View {
   /// Click: the "behind" prompt first, then onclick(notification) (close + play). A movie release alert opens
   /// the movie details instead (nothing to play yet), a new episode of My Lists those of the series.
   private func tap(_ notification: MediaNotification, behind: Bool) {
-    if notification.release != nil {
+    if notification.release != nil || notification.clickAction == .view {
       viewDetails(notification)
       return
     }

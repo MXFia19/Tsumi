@@ -20,6 +20,8 @@ final class PlayerLevels {
 
   private struct Swipe {
     var start: CGPoint
+    /// Movement already made when the swipe is recognized.
+    var origin: CGFloat
     /// nil: not a swipe for us (sideways, from the edge of the screen).
     var kind: PlayerLevelFeedback.Kind?
     var base: Double = 0
@@ -31,6 +33,7 @@ final class PlayerLevels {
   /// Brightness before the first swipe, given back when the player or the app is left.
   @ObservationIgnored private var originalBrightness: CGFloat?
   @ObservationIgnored private var chosenBrightness: CGFloat?
+  @ObservationIgnored private var restoredBrightness: CGFloat?
   @ObservationIgnored fileprivate weak var volumeView: MPVolumeView?
 
   /// Part of the height from the top and the bottom left to Notification Center and the Home gesture.
@@ -41,11 +44,11 @@ final class PlayerLevels {
   func changed(_ value: DragGesture.Value, in size: CGSize, controller: PlayerController) {
     if swipe?.start != value.startLocation { swipe = begin(value, in: size) }
     guard var current = swipe, let kind = current.kind, size.height > 0 else { return }
-    let delta = Double(-value.translation.height / (size.height * Self.range))
+    let delta = Double(-(value.translation.height - current.origin) / (size.height * Self.range))
     let level = min(max(current.base + delta, 0), 1)
     // Past the end: going back answers at once.
     if level == 0 || level == 1 { current.base = level - delta }
-    let raises = level > current.lastValue
+    let raises = level > current.lastValue || (level == 1 && delta > 0)
     current.lastValue = level
     swipe = current
     switch kind {
@@ -55,10 +58,14 @@ final class PlayerLevels {
     show(PlayerLevelFeedback(kind: kind, value: level))
   }
 
-  func ended() { swipe = nil }
+  func ended() {
+    // The first step may have come before the access to the volume.
+    if let swipe, swipe.kind == .volume, let slider = volumeSlider, swipe.lastValue != swipe.base { apply(swipe.lastValue, to: slider) }
+    swipe = nil
+  }
 
   private func begin(_ value: DragGesture.Value, in size: CGSize) -> Swipe {
-    var started = Swipe(start: value.startLocation)
+    var started = Swipe(start: value.startLocation, origin: value.translation.height)
     let height = value.startLocation.y / max(size.height, 1)
     guard abs(value.translation.height) > abs(value.translation.width) * 1.3, height > Self.edge, height < 1 - Self.edge else { return started }
     let kind: PlayerLevelFeedback.Kind = value.startLocation.x < size.width / 2 ? .brightness : .volume
@@ -80,12 +87,19 @@ final class PlayerLevels {
   func restoreBrightness() {
     guard let original = originalBrightness else { return }
     originalBrightness = nil
+    restoredBrightness = original
     UIScreen.main.brightness = original
   }
 
   /// Back in the app with the player still open.
   func reapplyBrightness() {
-    if originalBrightness == nil, let chosen = chosenBrightness { setBrightness(Double(chosen)) }
+    guard originalBrightness == nil, let chosen = chosenBrightness else { return }
+    // Changed meanwhile (Control Center): that choice stays.
+    if let restored = restoredBrightness, abs(UIScreen.main.brightness - restored) > 0.02 {
+      chosenBrightness = nil
+      return
+    }
+    setBrightness(Double(chosen))
   }
 
   // MARK: Volume
@@ -93,7 +107,12 @@ final class PlayerLevels {
   /// Volume of the iPhone: its only access is the slider of MPVolumeView, on screen during the swipe.
   private func setVolume(_ value: Double, raises: Bool, controller: PlayerController) {
     if raises, controller.isMuted { controller.toggleMute() }
-    guard let slider = volumeView?.subviews.compactMap({ $0 as? UISlider }).first else { return }
+    if let slider = volumeSlider { apply(value, to: slider) }
+  }
+
+  private var volumeSlider: UISlider? { volumeView?.subviews.compactMap { $0 as? UISlider }.first }
+
+  private func apply(_ value: Double, to slider: UISlider) {
     slider.setValue(Float(value), animated: false)
     slider.sendActions(for: .valueChanged)
   }
@@ -190,10 +209,9 @@ struct PlayerLockLayer: View {
       }
       .buttonStyle(.plain)
       .padding(.bottom, 32)
-      .opacity(showsButton ? 1 : 0)
-      .allowsHitTesting(showsButton)
-      // Always there for VoiceOver.
-      .accessibilityHidden(false)
+      // Never fully hidden: VoiceOver would not find it.
+      .opacity(showsButton ? 1 : 0.02)
+      .allowsHitTesting(showsButton || UIAccessibility.isVoiceOverRunning)
     }
     .animation(.easeInOut(duration: 0.2), value: showsButton)
   }

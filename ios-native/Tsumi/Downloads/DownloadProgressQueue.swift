@@ -39,6 +39,8 @@ final class DownloadProgressQueue {
     var edit: ListEdit?
     /// What a watched episode shows on this device meanwhile.
     var planned: ListEdit?
+    /// What this device showed before, put back when the change is given up.
+    var before: MediaListService.LocalSnapshot?
 
     var key: String { "\(media.id)-\(episode)-\(date.timeIntervalSince1970)" }
   }
@@ -100,7 +102,7 @@ final class DownloadProgressQueue {
     case .done:
       return
     case .unsent(let plan):
-      add(Entry(media: media, episode: episode, date: Date(), attempts: 0, account: account.id, planned: plan))
+      add(Entry(media: media, episode: episode, date: Date(), attempts: 0, account: account.id, planned: plan, before: before))
       guard let plan, AccountStore.shared.current?.id == account.id else {
         ServiceMessages.shared.post(.warning, MediaListService.queuedTitle, "Title: \(AniListService.shared.title(media))\nEpisode: \(episode)\n\(MediaListService.queuedText(account))")
         return
@@ -114,9 +116,9 @@ final class DownloadProgressQueue {
   }
 
   /// Keeps a change of the user.
-  func enqueue(_ media: Media, edit: ListEdit, account: String) {
+  func enqueue(_ media: Media, edit: ListEdit, account: String, before: MediaListService.LocalSnapshot) {
     claimLegacyEntries()
-    store(load() + [Entry(media: media, episode: edit.progress, date: Date(), attempts: 0, account: account, edit: edit)])
+    store(load() + [Entry(media: media, episode: edit.progress, date: Date(), attempts: 0, account: account, edit: edit, before: before)])
     flushSoon()
   }
 
@@ -159,9 +161,20 @@ final class DownloadProgressQueue {
   /// Drops the waiting updates of the current account (a "Discard" button: the ones `pending` lists).
   func discardPending() {
     let account = AccountStore.shared.current?.id
-    store(load().filter { !Self.isListed($0, account: account) })
+    let entries = load()
+    store(entries.filter { !Self.isListed($0, account: account) })
+    putBack(entries.filter { $0.account == account }, account)
     // The lists of this device go back to what the service has.
     Task { await MediaListService.shared.refresh() }
+  }
+
+  /// Changes given up: their titles show what they showed before the first one.
+  private func putBack(_ entries: [Entry], _ account: String?) {
+    guard AccountStore.shared.current?.id == account else { return }
+    var seen: Set<String> = []
+    for entry in entries.sorted(by: { $0.date < $1.date }) where seen.insert(entry.media.id).inserted {
+      if let before = entry.before { MediaListService.shared.restore(entry.media, before) }
+    }
   }
 
   /// An account signed out (ProfilesService): its waiting updates can no longer be sent.
@@ -248,6 +261,8 @@ final class DownloadProgressQueue {
     var failed = false
     /// Titles with a change that could not be sent: their next ones wait, to stay in order.
     var blocked: Set<String> = []
+    /// Episodes that a later one of the same title covers.
+    var covered: [String: Set<String>] = [:]
     for entry in entries where !blocked.contains(entry.media.id) {
       // Another profile was chosen meanwhile: the rest waits for this account, the new one's updates are sent next.
       guard network.isOnline, let current = AccountStore.shared.current, current.id == account.id else {
@@ -257,8 +272,8 @@ final class DownloadProgressQueue {
       // Undone or discarded meanwhile.
       guard load().contains(where: { $0.key == entry.key }) else { continue }
       if unneeded.contains(entry.key) {
-        store(load().filter { $0.key != entry.key })
-        sent += 1
+        // Dropped once the later episode is saved.
+        covered[entry.media.id, default: []].insert(entry.key)
         continue
       }
       sending = entry.key
@@ -266,7 +281,8 @@ final class DownloadProgressQueue {
       sending = nil
       switch result {
       case .saved:
-        store(load().filter { $0.key != entry.key })
+        let done = covered.removeValue(forKey: entry.media.id) ?? []
+        store(load().filter { $0.key != entry.key && !done.contains($0.key) })
         sent += 1
       case .unreachable:
         blocked.insert(entry.media.id)
@@ -313,6 +329,7 @@ final class DownloadProgressQueue {
       return
     }
     store(load().filter { $0.key != entry.key })
+    if !hasWaiting(entry.media) { putBack([entry], entry.account) }
     ServiceMessages.shared.post(.error, "Failed to Update Progress", "\(AniListService.shared.title(entry.media)): \(Self.detail(entry)) could not be saved to your list.")
   }
 

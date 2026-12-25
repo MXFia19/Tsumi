@@ -85,7 +85,8 @@ enum PlaybackResolver {
   /// Season-aware episode pick of DefaultLoadingModal / ExtensionResults:
   /// season+local number, then "/S/E" in the href, then inferred seasons (numbering restarts),
   /// then a unique local number; absolute number otherwise. Nil = use the first episode.
-  static func matchEpisode(_ episodes: [ExtensionEpisode], for episode: EpisodeRef) -> ExtensionEpisode? {
+  /// `exact`: no guess about the season of a list that does not tell it.
+  static func matchEpisode(_ episodes: [ExtensionEpisode], for episode: EpisodeRef, exact: Bool = false) -> ExtensionEpisode? {
     if let targetSeason = episode.season, let targetLocal = episode.localEpisode {
       let season = Double(targetSeason)
       let local = Double(targetLocal)
@@ -116,7 +117,8 @@ enum PlaybackResolver {
         return episodes[index]
       }
 
-      let localMatches = episodes.filter { $0.number == local }
+      if exact { return nil }
+      let localMatches = episodes.filter { $0.number == local && ($0.season == nil || $0.season == season) }
       if localMatches.count == 1 { return localMatches[0] }
       return nil
     }
@@ -192,13 +194,16 @@ enum PlaybackResolver {
     href: String,
     episode: EpisodeRef,
     title: String? = nil,
-    strict: Bool = false
+    strict: Bool = false,
+    exact: Bool = false
   ) async throws -> PlaybackSourceStream {
     let episodes = try await ExtensionCalls.extractEpisodes(ext, href: href)
     guard let first = episodes.first else { throw PlaybackResolutionError.noEpisodes }
-    let match = matchEpisode(episodes, for: episode)
+    let match = matchEpisode(episodes, for: episode, exact: exact)
     logPick(ext, episodes, match, for: episode)
-    if strict && match == nil && episodes.count > 1 { throw PlaybackResolutionError.noEpisodes }
+    // A single episode without a usable number is the first one (movies), never a later one.
+    let isFirst = (episode.localEpisode ?? episode.number) <= 1 && (episode.season ?? 1) <= 1
+    if strict && match == nil && (episodes.count > 1 || !isFirst || exact) { throw PlaybackResolutionError.noEpisodes }
     let target = match ?? first
     let stream = try await fetchStream(ext, episodeHref: target.href)
     return PlaybackSourceStream(

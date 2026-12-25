@@ -81,7 +81,7 @@ final class PlaybackSyncService {
     case saved
     /// Nothing to write any more: a newer position, another setting...
     case refused
-    /// The title is not on the list: it has no note.
+    /// The title is not on the list, so it has no note, or Trakt does not know it.
     case notListed
     /// No answer.
     case failed
@@ -314,8 +314,10 @@ final class PlaybackSyncService {
     let trakt = TraktService.shared
     guard AppSettings.shared.values.traktScrobble, let position = entry.position, let duration = position.duration, duration > 0 else { return .refused }
     if let list = MediaStore.shared.media(entry.media.id)?.listEntry, list.status == .completed || list.progress >= entry.episode.number { return .refused }
-    guard let target = await trakt.target(for: entry.media, episode: entry.episode) else { return ServiceNetworkMonitor.shared.isOnline ? .refused : .failed }
-    let items = await trakt.playback(fresh: true)
+    guard let target = await trakt.target(for: entry.media, episode: entry.episode) else { return ServiceNetworkMonitor.shared.isOnline ? .notListed : .failed }
+    // Unlike `playback`, no old answer when Trakt does not reply.
+    let answer = await trakt.request("GET", "/sync/playback")
+    guard answer.status == 200, let items = answer.json as? [[String: Any]] else { return .failed }
     if let known = items.first(where: { target.matches($0) }), let at = TraktService.date(known), at > entry.date { return .refused }
     switch ScrobbleQueue.outcome(await trakt.scrobble(ScrobbleAction.pause.path, target: target, progress: position.time / duration * 100)) {
     case .sent: return .saved
@@ -325,6 +327,11 @@ final class PlaybackSyncService {
   }
 
   private func writeNotePosition(_ media: Media, _ position: NotePosition?, upToEpisode: Int?, keptSince: Date? = nil) async -> NoteResult {
+    if AppSettings.shared.values.syncPlaybackPosition, media.source == .anilist, !media.isSoraResult, let current = AccountStore.shared.current,
+       current.isAniList ? !SessionToken.isAniListTokenUsable(current.token) : current.reauth {
+      // Waits for the next login.
+      return .failed
+    }
     guard let service = noteService(media) else { return .refused }
     let key = Self.cacheKey(media, service)
     let account = AccountStore.shared.current?.id
@@ -345,7 +352,11 @@ final class PlaybackSyncService {
       let current = entry.notes
       if let keptSince {
         if let written = PlaybackPositionNote.read(current), written.at > keptSince { return .refused }
-        if let position, (entry.progress ?? 0) >= position.episode { return .refused }
+        // An episode 0 counts for one in the list progress.
+        if let position, let progress = entry.progress, progress >= position.episode {
+          let offset = await AnimeHelpers.hasZeroEpisode(media) != nil ? 1 : 0
+          if progress >= position.episode + offset { return .refused }
+        }
       }
       if position == nil {
         if !PlaybackPositionNote.hasLine(current) { return .saved }
@@ -480,6 +491,29 @@ final class PlaybackSyncSession {
     }
   }
 
+  /// What a tracker calls the episode. Asked again when it was not found: the connection may have come back meanwhile.
+  @MainActor
+  final class LateTarget<Target> {
+    let first: Task<Target?, Never>
+    private let find: @MainActor () async -> Target?
+    private var found: Target?
+    private var retries = 0
+
+    init(_ find: @escaping @MainActor () async -> Target?) {
+      self.find = find
+      first = Task { @MainActor in await find() }
+    }
+
+    func value() async -> Target? {
+      if let found { return found }
+      if let target = await first.value { return target }
+      guard retries < 4, ServiceNetworkMonitor.shared.isOnline else { return nil }
+      retries += 1
+      found = await find()
+      return found
+    }
+  }
+
   final class Item {
     let media: Media
     let episode: EpisodeRef
@@ -549,6 +583,7 @@ final class PlaybackSyncSession {
       service.pendingResume = nil
     }
     next.scrobbles = Self.channels(for: next, media: media, episode: episode)
+    ScrobbleQueue.shared.played(media, episode)
     item = next
     service.dismissOffer()
     Task { @MainActor [weak self] in
@@ -563,24 +598,24 @@ final class PlaybackSyncSession {
     let trakt = TraktService.shared
     let traktScrobbles = trakt.isConnected && settings.traktScrobble
     if traktScrobbles || (trakt.isConnected && media.source == .tmdb) {
-      let target = Task { @MainActor in await TraktService.shared.target(for: media, episode: episode) }
-      item.target = target
+      let target = LateTarget { await TraktService.shared.target(for: media, episode: episode) }
+      item.target = target.first
       channels.append(ScrobbleChannel(tracker: .trakt, restartOnSeek: true, state: traktScrobbles ? .idle : .stop) { action, percent in
-        guard let found = await target.value else { return nil }
+        guard let found = await target.value() else { return nil }
         return await TraktService.shared.scrobble(action.path, target: found, progress: percent)
       })
     }
     if SimklService.shared.isConnected && settings.simklScrobble {
-      let target = Task { @MainActor in await SimklService.shared.target(for: media, episode: episode) }
+      let target = LateTarget { await SimklService.shared.target(for: media, episode: episode) }
       channels.append(ScrobbleChannel(tracker: .simkl, restartOnSeek: false) { action, percent in
-        guard let found = await target.value else { return nil }
+        guard let found = await target.value() else { return nil }
         return await SimklService.shared.scrobble(action, target: found, progress: percent)
       })
     }
     if MDBListService.shared.isConnected && settings.mdblistScrobble {
-      let target = Task { @MainActor in await MDBListService.shared.target(for: media, episode: episode) }
+      let target = LateTarget { await MDBListService.shared.target(for: media, episode: episode) }
       channels.append(ScrobbleChannel(tracker: .mdblist, restartOnSeek: true) { action, percent in
-        guard let found = await target.value else { return nil }
+        guard let found = await target.value() else { return nil }
         return await MDBListService.shared.scrobble(action, target: found, progress: percent)
       })
     }

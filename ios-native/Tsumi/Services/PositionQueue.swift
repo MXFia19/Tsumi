@@ -104,7 +104,7 @@ final class PositionQueue {
         save(pending.filter { $0.id != entry.id })
       case .notListed:
         // The entry may be about to be created by the list changes that wait too.
-        if entry.attempts + 1 >= Self.maxAttempts || DownloadProgressQueue.shared.pending.isEmpty {
+        if entry.attempts + 1 >= Self.maxAttempts || (entry.account != nil && DownloadProgressQueue.shared.pending.isEmpty) {
           save(pending.filter { $0.id != entry.id })
         } else {
           save(pending.map { candidate in

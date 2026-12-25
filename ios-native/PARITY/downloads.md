@@ -30,6 +30,7 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 | Wi-Fi only (`downloadWifiOnly`, on by default), with a one-time override | - | `DownloadCenter.waitsForWiFi` / `allowMobileUntilWiFi` | iOS only |
 | Watched episodes deleted (`downloadCleanup`: never, watched, keep3) | - | `DownloadCenter.cleanUpWatched` | iOS only |
 | Another extension when the source fails (`extensionFallback`) | - | `DownloadCenter.tryNextExtension` | iOS only |
+| New episodes of chosen titles downloaded on their own | - | `AutoDownload` | iOS only |
 | DRM / DASH / web page / torrent refused with a message | MGR | `DownloadCenter.classify` / `DownloadHLS.drmReason` | done |
 | Subtitles saved | every subtitle of the stream, the preferred language plays | every subtitle (up to 40), the preferred language plays | done |
 | Cover + metadata.json next to the media | MGR | `saveExtras`, `writeMetadata` | done |
@@ -41,7 +42,7 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 | Downloads screen (cover, title, episode, size, progress, storage used) | sidebar page | toolbar button on every tab + offline banner (pushed screen, works offline) | done |
 | Download folder setting | Settings > App (default Videos/Tsumi) | n.a. (app sandbox) | n.a. |
 | Episode list button | `DownloadButton` | `DownloadEpisodeButton` | done |
-| Download Next Episodes (details) | `DownloadNextButton` | `DownloadNextMenu` | done (TMDB shows: per episode) |
+| Download Next Episodes (details) | `DownloadNextButton` | `DownloadNextMenu` | done; TMDB shows by season (iOS only) |
 | Player "Download Episode" | More menu | More menu | done |
 | A downloaded episode plays from disk (also next / previous) | `playAnime` hook | `PlaybackRequestCoordinator.play` + `loadEpisode` hooks | done |
 | Local progress offline | animeprogress (local) | AnimeProgressService (local) | done |

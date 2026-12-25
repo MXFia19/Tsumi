@@ -83,7 +83,7 @@ Settings > Extensions > **Test Extensions** (`ExtensionTest`) cherche un titre t
 
 ### Lancer un téléchargement
 
-- Depuis le bouton d'un épisode, le menu **Download Next Episodes** (1, 3, 5, 12 ou tous ; pas pour les séries TMDB) ou le lecteur.
+- Depuis le bouton d'un épisode, le menu **Download Next Episodes** (1, 3, 5, 12 ou tous ; par saison pour les séries) ou le lecteur.
 - Si `downloadAsk` est activé, une feuille propose l'extension, le résultat, le serveur, la qualité et le son. Ces choix sont lus sur le premier épisode puis appliqués à tous.
 - « Use another server or extension if this one fails » autorise les autres serveurs, puis les autres extensions.
 
@@ -117,6 +117,17 @@ Settings > Extensions > **Test Extensions** (`ExtensionTest`) cherche un titre t
 - Seuls les épisodes vus *après* l'activation du réglage sont concernés.
 - Un épisode pas encore vu, ou en cours de lecture, n'est jamais supprimé.
 - Le ménage passe quelques secondes après la fermeture du lecteur ou le début d'un autre épisode, et au lancement.
+
+### Nouveaux épisodes automatiques
+
+« Download New Episodes Automatically », dans le menu de téléchargement d'une fiche, suit un titre en cours de diffusion. Seuls les épisodes sortis **après** l'activation sont pris.
+
+1. `AutoDownload` regarde les sorties au lancement, au retour dans l'app, toutes les 20 à 25 minutes tant qu'elle est ouverte, et quand iOS la réveille.
+2. Il cherche l'épisode sur la source du dernier téléchargement de ce titre, sinon sur l'extension par défaut.
+3. S'il n'y est pas encore, il réessaie : toutes les 30 minutes le premier jour, puis toutes les 3 heures, puis toutes les 12 heures. Il abandonne après 14 jours.
+4. Une fois trouvé, l'épisode rejoint la file normale, avec les mêmes règles (Wi-Fi seul, nombre à la fois, ménage).
+
+Les titres suivis sont dans Downloads > **New Episodes** ; glisser une ligne pour arrêter. Un titre terminé est retiré tout seul.
 
 ### En cas de problème
 
@@ -153,6 +164,7 @@ Settings > Extensions > **Test Extensions** (`ExtensionTest`) cherche un titre t
 | `DownloadProgressQueue.swift` | Progression en attente d'envoi aux listes |
 | `DownloadModels.swift` | Types : téléchargement, source, options, états, qualités |
 | `DownloadOptionsView.swift` | Feuille de choix source, serveur, qualité, son |
+| `AutoDownload.swift`, `AutoDownloadLogic.swift` | Nouveaux épisodes téléchargés seuls, et leurs règles |
 | `DownloadsView.swift` | Écran Downloads, bouton d'épisode, menu Download Next, section des réglages |
 
 ### Extensions
@@ -193,6 +205,7 @@ Settings > Extensions > **Test Extensions** (`ExtensionTest`) cherche un titre t
 | Liste des téléchargements | `Library/Application Support/Downloads/index.json` |
 | Paquets HLS d'iOS | `Library/com.apple.UserManagedAssets.*` (`.movpkg`) |
 | Progression à envoyer | UserDefaults `tsumi.downloads.offlineProgress` |
+| Titres dont les nouveaux épisodes sont téléchargés | UserDefaults `tsumi.downloads.autoTitles` |
 | Version où l'arrière-plan ne marche pas | UserDefaults `tsumi.downloads.foregroundSession` |
 | Liste des extensions, sans adresses | UserDefaults `tsumi.extensions.v1` |
 | Adresses des extensions | Keychain, service `org.tsumi.app.extensions` |
@@ -238,7 +251,7 @@ L'écran des réglages montre aussi l'espace utilisé et propose **Delete All Do
 
 - Les vidéos protégées (DRM), DASH, MKV et WebM ne se téléchargent pas. Les liens torrent ou externes des addons Stremio ne se lisent pas.
 - Les sous-titres d'un flux HLS dans un format inhabituel (chiffrés, ou en MP4) ne sont pas enregistrés.
-- **Download Next** n'existe pas pour les séries TMDB : il faut télécharger épisode par épisode.
+- App fermée, un nouvel épisode ne se télécharge que si iOS réveille l'app. Sinon, il attend l'ouverture.
 - Les extensions Seanime utilisent leurs réglages par défaut : aucun formulaire ne permet de les changer.
 - Un dépôt Nuvio ne donne rien pour un titre sans identifiant TMDB.
 - Un module Sora ne garde rien d'un appel à l'autre.

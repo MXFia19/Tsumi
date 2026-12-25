@@ -444,6 +444,7 @@ final class AniListService: @unchecked Sendable {
         await limiter.pause(for: response.statusCode == 500 ? 1 : retryAfter + 1)
         continue
       }
+      if isMutation, response.statusCode > 500 { throw HTTPError.status(response.statusCode, Self.endpoint) }
       let json = ServiceJSON.object(data)
       if let auth, headers["Authorization"] != nil, SessionToken.isAniListAuthError(status: response.statusCode, json: json) {
         // Expired or revoked token: prompt once, stop sending it and answer queries without it (public data).

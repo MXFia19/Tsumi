@@ -99,6 +99,8 @@ L'app envoie début, pause et fin de lecture (« scrobble »). Chaque service a 
 
 Un épisode terminé hors connexion est gardé par `ScrobbleQueue` et envoyé à Trakt, Simkl et MDBList au retour d'internet. Trakt reçoit la vraie date de visionnage ; pour Simkl et MDBList, c'est la date d'envoi.
 
+La position d'un épisode arrêté hors connexion est gardée par `PositionQueue`, puis écrite dans la note AniList ou MyAnimeList, ou sur Trakt pour les films et séries. Elle ne remplace jamais une position plus récente d'un autre appareil.
+
 L'identifiant d'application de chaque service est fourni à la compilation. S'il est absent, Trakt et Simkl sont indisponibles et MDBList n'accepte que la clé API.
 
 ### 2.7 Protection contre les limites et les pannes
@@ -153,6 +155,7 @@ L'identifiant d'application de chaque service est fourni à la compilation. S'il
 | `Services/MediaListService.swift` | Listes, progression, synchronisation entre profils, filtres |
 | `Services/ListEdit.swift` | Modification de liste en attente, règles de regroupement |
 | `Services/ScrobbleQueue.swift` | Épisodes finis hors connexion, à envoyer aux services de suivi |
+| `Services/PositionQueue.swift` | Positions de reprise prises hors connexion, à envoyer aux autres appareils |
 | `Services/MediaStore.swift` | Mémoire commune des titres déjà vus par l'app |
 | `Services/MediaDetailsService.swift` | Données de la fiche et liste des épisodes |
 | `Services/AnimeProgressService.swift` | Position de lecture par épisode |
@@ -231,7 +234,7 @@ Cette partie n'utilise pas de base de données : ce sont des fichiers JSON.
 
 | Domaine | Réglages (valeur par défaut) |
 |---|---|
-| Qualité et sous-titres | `streamQuality` (auto), `streamQualityMobile` (comme en Wi-Fi), `subtitleSize` (100), `subtitleColor` (blanc), `subtitleBackground` (aucun), `subtitleHeight` (0), `subtitleOverrideStyled` (non) |
+| Qualité et sous-titres | `streamQuality` (auto), `streamQualityMobile` (comme en Wi-Fi), `subtitleSize` (100), `subtitleColor` (blanc), `subtitleBackground` (aucun), `subtitleHeight` (0), `subtitleOverrideStyled` (non), `playerSwipeLevels` (oui) |
 | Lecture et suivi | `playerAutocomplete` (oui), seuil (85 %), `playerAutoplay` (oui) |
 | Langues | Sous-titres anglais, audio japonais, `preferDubs` (non) |
 | Reprise | `syncPlaybackPosition` (oui) |
@@ -258,4 +261,4 @@ Cette partie n'utilise pas de base de données : ce sont des fichiers JSON.
 - Annuler une connexion n'affiche aucun message.
 - Application fermée, l'envoi des modifications en attente dépend du réveil accordé par iOS ; sinon il a lieu à l'ouverture.
 - « Undo » ne retire pas un épisode d'anime déjà envoyé à Trakt, Simkl ou MDBList.
-- Hors connexion, la position de reprise au milieu d'un épisode n'est pas envoyée aux autres appareils.
+- La position de reprise d'un anime n'est envoyée que si le titre est dans la liste.

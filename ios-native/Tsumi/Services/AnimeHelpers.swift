@@ -181,9 +181,11 @@ enum AnimeHelpers {
       let now = Date()
       // A stored nextAiring whose time has passed already aired (the media was cached before): it is playable,
       // instead of capping the playable episode one below it.
-      if let next = media.nextAiring, next.airingAt > now, next.episode - 1 > 0 { return next.episode - 1 }
+      if let next = media.nextAiring, next.airingAt > now { return max(next.episode - 1, 0) }
       let pastNext = media.nextAiring.map { $0.airingAt <= now ? $0.episode : 0 } ?? 0
       let aired = max(lastAired(nodes, now: now)?.episode ?? 0, pastNext)
+      // AniList may list only a part of a long schedule.
+      if media.status == .finished, let episodes = media.episodes, episodes > 0 { return max(aired, episodes) }
       if aired > 0 { return aired }
       if media.status != .notYetReleased, let episodes = media.episodes, episodes > 0 { return episodes }
       return media.status == .releasing ? (progress ?? 1) : 0

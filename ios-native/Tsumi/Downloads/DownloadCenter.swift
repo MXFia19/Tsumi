@@ -112,6 +112,7 @@ final class DownloadCenter {
     backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
       MainActor.assumeIsolated {
         DownloadCenter.shared.startAllPendingSegments()
+        DownloadCenter.shared.save(now: true)
       }
     }
     // Offline AES-HLS plays through the loopback server, whose socket iOS may reclaim while the app is suspended.
@@ -451,7 +452,9 @@ final class DownloadCenter {
       items.append(DownloadItem(id: id, media: media, episode: episode.ref, episodeTitle: episode.title, source: source, seed: seed, options: options))
       added += 1
     }
-    save()
+    // At once: iOS may suspend and close the app right after.
+    save(now: added > 0)
+    AutoDownload.shared.noteAdded(media, episodes.map(\.ref))
     let title = AniListService.shared.title(media)
     if added > 0 {
       AppLog.info(.downloads, "\(added) queued: \(media.id), episodes \(episodes.prefix(20).map { String($0.ref.number) }.joined(separator: ", ")), from \(source?.extensionKey ?? "the default extension")")
@@ -1789,7 +1792,9 @@ enum DownloadResolver {
     return ordered.first { $0.key == item.source?.extensionKey } ?? ordered.first
   }
 
-  static func resolve(_ item: DownloadItem) async throws -> DownloadCenter.ResolvedStream {
+  /// `exactSeason`, `requiresTitle`: for a download nobody asked for by hand (AutoDownload), rather nothing than another
+  /// title or season.
+  static func resolve(_ item: DownloadItem, exactSeason: Bool = false, requiresTitle: Bool = false) async throws -> DownloadCenter.ResolvedStream {
     await ExtensionManager.shared.awaitPendingLoads()
     let ext = loadedExtension(for: item)
     if item.options != nil, let source = item.source, ext?.key != source.extensionKey {
@@ -1801,16 +1806,16 @@ enum DownloadResolver {
     let found: PlaybackSourceStream
     do {
       if let source = item.source, source.extensionKey == ext.key, let href = source.href {
-        found = try await PlaybackResolver.resolveSourceStream(ext, href: href, episode: item.episode, title: source.title, strict: true)
+        found = try await PlaybackResolver.resolveSourceStream(ext, href: href, episode: item.episode, title: source.title, strict: true, exact: exactSeason)
       } else {
         let title = ExtensionContext.shared.displayTitle(item.media)
         let results = try await PlaybackResolver.scoredResults(ext, title: title, media: item.media)
         // A backup extension must know the title itself: nobody checks the result.
-        let isBackup = item.failedExtensions?.isEmpty == false
+        let isBackup = requiresTitle || item.failedExtensions?.isEmpty == false
         guard let best = isBackup ? PlaybackResolver.sameTitle(results, media: item.media) : results.first else {
           throw DownloadFailure("\(title) was not found on \(ext.displayName).", final: true)
         }
-        found = try await PlaybackResolver.resolveSourceStream(ext, href: best.href, episode: item.episode, title: best.title, strict: true)
+        found = try await PlaybackResolver.resolveSourceStream(ext, href: best.href, episode: item.episode, title: best.title, strict: true, exact: exactSeason)
       }
     } catch let error as PlaybackResolutionError {
       switch error {

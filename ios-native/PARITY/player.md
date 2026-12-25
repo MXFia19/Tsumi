@@ -281,3 +281,4 @@ L13 (2.28), L14 (2.29), L15 (7.21), L17 (4.16), L18 (4.17), the PiP restore devi
 
 - **Subtitle appearance** (`subtitleSize`, `subtitleColor`, `subtitleBackground`, `subtitleHeight`, `subtitleOverrideStyled`): `PlayerSubtitleStyle`, for external subtitles, and through `AVTextStyleRule` for those of the stream.
 - **Streaming quality limit** (`streamQuality`, `streamQualityMobile`): `PlayerQualityLimit`, HLS variants only.
+- **Screen lock** and **swipes** for the brightness and the volume (`playerSwipeLevels`): `PlayerLevels`.

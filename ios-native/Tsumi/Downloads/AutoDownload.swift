@@ -28,6 +28,9 @@ final class AutoDownload {
     var source: DownloadSource?
     var options: DownloadOptions?
 
+    /// Season that source was used for: its list may not tell the seasons apart.
+    var sourceSeason: Int?
+
     var id: String { media.id }
   }
 
@@ -76,6 +79,7 @@ final class AutoDownload {
     let latest = DownloadCenter.shared.items.filter { $0.media.id == media.id }.max { $0.createdAt < $1.createdAt }
     title.source = latest?.source
     title.options = latest?.options
+    title.sourceSeason = latest?.episode.season
     save(titles + [title])
     AppLog.info(.downloads, "New episodes of \(media.id) are downloaded automatically, after \(title.last.map { "episode \($0.episode)" } ?? "the last one released")")
     ServiceMessages.shared.post(.success, "New episodes will be downloaded", AniListService.shared.title(media))
@@ -88,11 +92,25 @@ final class AutoDownload {
   }
 
   /// Choices made in the download sheet: the next episodes come from there too.
-  func noteChoice(_ media: Media, source: DownloadSource, options: DownloadOptions) {
+  func noteChoice(_ media: Media, source: DownloadSource, options: DownloadOptions, season: Int?) {
     update(media.id) {
       $0.source = source
       $0.options = options
+      $0.sourceSeason = season
     }
+  }
+
+  /// Queued, by hand or from here: no longer waited for, even if it is deleted later.
+  func noteAdded(_ media: Media, _ episodes: [EpisodeRef]) {
+    update(media.id) { value in
+      value.waiting.removeAll { waiting in
+        episodes.contains { waiting.mark == Self.mark(of: $0) }
+      }
+    }
+  }
+
+  private static func mark(of episode: EpisodeRef) -> AutoDownloadMark {
+    AutoDownloadMark(season: episode.season ?? 0, episode: episode.localEpisode ?? episode.number)
   }
 
   // MARK: Check
@@ -123,53 +141,65 @@ final class AutoDownload {
     }
     for title in titles {
       if Task.isCancelled { return }
-      let media = fresh[title.id] ?? MediaStore.shared.media(title.id) ?? title.media
-      let released = await Self.released(media)
+      var media = fresh[title.id] ?? MediaStore.shared.media(title.id) ?? title.media
+      let (released, newest, status) = await Self.released(media)
+      if let status { media.status = status }
       // Stopped meanwhile.
-      guard titles.contains(where: { $0.id == title.id }) else { continue }
-      guard let newest = released.map(\.mark).max() else {
-        update(title.id) { $0.media = media }
-        continue
-      }
-      guard let last = title.last else {
+      guard let current = titles.first(where: { $0.id == title.id }) else { continue }
+      guard let last = current.last, let newest else {
         update(title.id) {
           $0.media = media
-          $0.last = newest
+          if $0.last == nil { $0.last = newest }
         }
         continue
       }
-      let marks = AutoDownloadLogic.fresh(released.map(\.mark), after: last)
       let now = Date()
-      let added = marks.compactMap { mark -> Waiting? in
+      let added = AutoDownloadLogic.fresh(released.map(\.mark), after: last).compactMap { mark -> Waiting? in
         guard let found = released.first(where: { $0.mark == mark }) else { return nil }
         return Waiting(mark: mark, episode: found.ref, title: found.title, since: now, nextTry: now)
       }
       if !added.isEmpty { AppLog.info(.downloads, "\(title.id): released since the last check: \(added.map { String($0.episode.number) }.joined(separator: ", "))") }
       update(title.id) {
         $0.media = media
-        $0.last = max(last, marks.last ?? last)
+        $0.last = max(last, added.last?.mark ?? last)
         $0.waiting += added
       }
     }
   }
 
-  private static func released(_ media: Media) async -> [(mark: AutoDownloadMark, ref: EpisodeRef, title: String?)] {
+  private typealias Release = (mark: AutoDownloadMark, ref: EpisodeRef, title: String?)
+
+  /// Released episodes, the newest one (season 0 episode 0: none yet; nil: not known now) and the status when it is
+  /// fresher than the one of `media`.
+  private static func released(_ media: Media) async -> (list: [Release], newest: AutoDownloadMark?, status: MediaStatus?) {
     if media.source == .tmdb {
+      guard let id = media.tmdbId, let details = await TMDBService.shared.details(id: id, type: .tv) else { return ([], nil, nil) }
       let now = Date()
-      return await MediaDetailsService.shared.quickEpisodes(for: media).compactMap { info in
-        guard let season = info.season, season > 0, let local = info.localEpisode, let date = info.airDate, date <= now else { return nil }
-        return (AutoDownloadMark(season: season, episode: local), info.ref, info.title)
+      let episodes = await MediaDetailsService.shared.quickEpisodes(for: media)
+      let list = episodes.compactMap { info -> Release? in
+        guard let season = info.season, season > 0, let local = info.localEpisode else { return nil }
+        // Without a date: out when a later one of its season is.
+        let isOut = info.airDate.map { $0 <= now } ?? episodes.contains {
+          $0.season == season && ($0.localEpisode ?? 0) > local && ($0.airDate.map { $0 <= now } ?? false)
+        }
+        return isOut ? (mark: AutoDownloadMark(season: season, episode: local), ref: info.ref, title: info.title) : nil
       }
+      // Also what TMDB calls the last one: a season may have failed to load.
+      var newest = list.map(\.mark).max() ?? AutoDownloadMark(season: 0, episode: 0)
+      if let known = details.lastEpisodeToAir, let season = known.seasonNumber, let episode = known.episodeNumber {
+        newest = max(newest, AutoDownloadMark(season: season, episode: episode))
+      }
+      return (list, newest, details.status == .unknown ? nil : details.status)
     }
     let count = AnimeHelpers.maxEpisode(media, playable: true)
-    guard count > 0 else { return [] }
-    return (1...count).map { (AutoDownloadMark(season: 0, episode: $0), EpisodeRef(number: $0, season: nil, localEpisode: nil), nil) }
+    let list = count > 0 ? (1...count).map { (mark: AutoDownloadMark(season: 0, episode: $0), ref: EpisodeRef(number: $0, season: nil, localEpisode: nil), title: String?.none) } : []
+    return (list, AutoDownloadMark(season: 0, episode: count), nil)
   }
 
   /// Asks the source for each episode it did not have yet.
   private func lookForWaiting() async {
     for title in titles {
-      for waiting in title.waiting where waiting.nextTry <= Date() {
+      for waiting in title.waiting {
         guard ServiceNetworkMonitor.shared.isOnline, !Task.isCancelled else { return }
         guard titles.contains(where: { $0.id == title.id }) else { break }
         let progress = MediaStore.shared.media(title.id)?.listEntry?.progress ?? title.media.listEntry?.progress ?? 0
@@ -177,7 +207,7 @@ final class AutoDownload {
           drop(waiting, of: title.id)
           continue
         }
-        await look(for: waiting, of: title)
+        if waiting.nextTry <= Date() { await look(for: waiting, of: title) }
       }
     }
   }
@@ -197,12 +227,16 @@ final class AutoDownload {
     let id = DownloadNaming.id(mediaKey: title.id, episode: waiting.episode)
     let probe = DownloadItem(id: id, media: title.media, episode: waiting.episode, episodeTitle: waiting.title, source: source, seed: nil, options: options)
     do {
-      let stream = try await DownloadResolver.resolve(probe)
+      let isSameSeason = title.sourceSeason == waiting.episode.season
+      let stream = try await DownloadResolver.resolve(probe, exactSeason: !isSameSeason || source == nil, requiresTitle: true)
       guard titles.contains(where: { $0.id == title.id }) else { return }
-      drop(waiting, of: title.id)
       // Added by hand meanwhile.
-      guard DownloadCenter.shared.item(id) == nil else { return }
+      guard DownloadCenter.shared.item(id) == nil else {
+        drop(waiting, of: title.id)
+        return
+      }
       DownloadCenter.shared.download(media: title.media, episodes: [(ref: waiting.episode, title: waiting.title)], source: stream.source ?? source, options: options)
+      drop(waiting, of: title.id)
     } catch {
       // Not the source's fault: tried again at the next check.
       guard ServiceNetworkMonitor.shared.isOnline, !Task.isCancelled else { return }
@@ -222,7 +256,7 @@ final class AutoDownload {
   }
 
   private func removeEnded() {
-    let ended = titles.filter { $0.media.status == .finished && $0.waiting.isEmpty }
+    let ended = titles.filter { ($0.media.status == .finished || $0.media.status == .cancelled) && $0.waiting.isEmpty }
     guard !ended.isEmpty else { return }
     for title in ended {
       AppLog.info(.downloads, "\(title.id) has ended: nothing left to download automatically")

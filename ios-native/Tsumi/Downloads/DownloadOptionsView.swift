@@ -306,7 +306,7 @@ final class DownloadOptionsModel {
     )
     let source = DownloadSource(extensionKey: ext.key, extensionName: ext.displayName, href: result.href, title: result.title, serverTitle: server.title)
     let used = request.source
-    AutoDownload.shared.noteChoice(request.media, source: source, options: options)
+    AutoDownload.shared.noteChoice(request.media, source: source, options: options, season: firstEpisode.season)
     let keepsSeed = used?.extensionKey == ext.key && used?.href == result.href && used?.serverTitle == server.title
     DownloadCenter.shared.download(media: request.media, episodes: request.episodes, source: source, seed: keepsSeed ? request.seed : nil, options: options)
   }

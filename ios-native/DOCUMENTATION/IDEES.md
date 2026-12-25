@@ -2,25 +2,17 @@
 
 Aucune n'existe aujourd'hui dans l'app iPhone.
 
-## Les plus utiles, par ordre conseillé
+Faites depuis : bouton « Undo », anime marqué vu depuis la liste des épisodes, apparence des sous-titres, limite de qualité, listes et position gardées hors ligne, nouveaux épisodes téléchargés seuls, saison entière, verrouillage et glissés du lecteur, « Go to Episode ».
 
-1. **Télécharger seul les nouveaux épisodes** des titres choisis : toute la base existe (file, source, qualité, Wi-Fi seul, ménage). *Gros travail.*
-
-Faites depuis : bouton « Undo », anime marqué vu depuis la liste des épisodes, apparence des sous-titres, limite de qualité, modifications de liste gardées hors ligne.
-
-## Les autres
+## Liste
 
 | Idée | Travail |
 |---|---|
-| Verrouiller les commandes du lecteur (au lit, enfant) | Petit |
 | « Choisis pour moi » dans My Lists et Planning, selon le temps disponible | Petit |
-| Aller directement à un numéro d'épisode dans les longues séries | Petit |
 | Recherches récentes | Petit |
 | Ajouter une sortie au calendrier de l'iPhone | Petit |
 | Plateformes de streaming et classification du pays de l'utilisateur | Petit |
 | Face ID pour ouvrir l'app | Petit |
-| Télécharger une saison entière d'une série TMDB | Moyen |
-| Luminosité et volume en glissant le doigt sur la vidéo | Moyen |
 | Deux sous-titres à la fois (apprendre une langue) | Moyen |
 | Siri et Raccourcis : « reprendre mon épisode » ; titres dans la recherche de l'iPhone | Moyen |
 | Widgets pour les films et séries | Moyen |

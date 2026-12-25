@@ -124,6 +124,9 @@ Elle propose 15, 30, 45, 60 ou 90 min, ou la fin de l'épisode. Pendant la derni
 | Double toucher à gauche / à droite | Recule / avance de la durée réglée |
 | Appui long | Accélère tant que le doigt reste posé |
 | Pincer | Remplit l'écran ou montre l'image entière |
+| Glisser vers le haut ou le bas, à gauche | Luminosité (la tienne revient en quittant le lecteur) |
+| Glisser vers le haut ou le bas, à droite | Volume de l'iPhone |
+| Cadenas, en haut | Bloque l'écran. Toucher l'écran, puis « Unlock », pour le débloquer |
 
 Avec un clavier : Espace (lecture), flèches (saut et volume), N / B (épisode suivant / précédent), S (saut), C (sous-titres), M (muet), P (PiP), W (cadrage), I (statistiques), O (détails), H (épisodes), X (capture), `[` `]` `\` (vitesse), `` ` `` (aide).
 
@@ -145,6 +148,7 @@ Avec un clavier : Espace (lecture), flèches (saut et volume), N / B (épisode s
 | `PlayerEpisodeListSheet.swift` | Liste des épisodes, filtre, protection anti-spoiler, alerte si l'on saute des épisodes |
 | `PlayerResumeOfferView.swift` | Cartes de reprise, pour cet appareil ou un autre |
 | `PlayerHoldSpeed.swift` | Accélération par appui long ou touche Espace |
+| `PlayerLevels.swift` | Luminosité et volume en glissant le doigt, verrouillage de l'écran |
 | `PlayerSleep.swift` | Menu et carte de la minuterie de sommeil |
 | `PlayerMiniPlayer.swift` | Mini-lecteur flottant |
 | `PlayerPresentation.swift` | Lecteur actif, plein écran ou réduit |

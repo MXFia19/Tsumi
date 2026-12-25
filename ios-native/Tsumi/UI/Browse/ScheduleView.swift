@@ -154,6 +154,11 @@ final class BrowseScheduleModel {
       try? await Task.sleep(nanoseconds: 500_000_000)
       if Task.isCancelled { return }
     }
+    // Its own task: leaving the screen meanwhile must not leave it loading for good.
+    await Task { @MainActor in await self.run(key) }.value
+  }
+
+  private func run(_ key: RunKey) async {
     lastRunKey = key
     token += 1
     let current = token
@@ -161,6 +166,7 @@ final class BrowseScheduleModel {
     entries = []
     page = 0
     hasNextPage = false
+    isLoadingMore = false
     do {
       let result = try await Services.shared.sections.schedule(filters.scheduleFilter, page: 1)
       guard current == token else { return }
@@ -185,14 +191,14 @@ final class BrowseScheduleModel {
   }
 
   /// Next western page (anime are all on the first page).
-  func loadMore() async {
+  func loadMore(attempt: Int = 0) async {
     guard hasNextPage, !isLoadingMore, phase == .loaded else { return }
     isLoadingMore = true
     let current = token
     do {
       let result = try await Services.shared.sections.schedule(filters.scheduleFilter, page: page + 1)
-      isLoadingMore = false
       guard current == token else { return }
+      isLoadingMore = false
       page += 1
       var seen = Set(entries.map { $0.media.id })
       var added = 0
@@ -205,8 +211,11 @@ final class BrowseScheduleModel {
       hasNextPage = result.hasNextPage && added > 0
     } catch {
       AppLog.failure(.library, "Next page of the schedule failed", error, level: .warning)
-      isLoadingMore = false
+      // Tried again a few times: the connection may only be weak.
+      if attempt < 3 { try? await Task.sleep(nanoseconds: UInt64(3 + attempt * 7) * 1_000_000_000) }
       guard current == token else { return }
+      isLoadingMore = false
+      if attempt < 3 { return await loadMore(attempt: attempt + 1) }
       hasNextPage = false
     }
   }

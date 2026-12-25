@@ -10,6 +10,7 @@ struct BrowseDetailEpisodes: View {
   @Bindable var model: BrowseDetailModel
   @State private var asksNumber = false
   @State private var numberText = ""
+  @State private var seasonText = ""
 
   /// Lists shorter than this are quicker to scroll.
   private static let jumpFrom = 20
@@ -48,7 +49,7 @@ struct BrowseDetailEpisodes: View {
             BrowseEpisodeRow(
               media: media,
               episode: episode,
-              title: spoilers.title ? "Episode \(episode.number)" : displayTitle(episode, media: media),
+              title: spoilers.title ? plainTitle(episode, media: media) : displayTitle(episode, media: media),
               completed: !watched && userProgress >= episode.number + zeroOffset,
               target: userProgress + 1 == episode.number + zeroOffset,
               percent: watched ? 0 : (percents[episode.number] ?? 0),
@@ -92,6 +93,7 @@ struct BrowseDetailEpisodes: View {
           if count > Self.jumpFrom {
             Button {
               numberText = ""
+              seasonText = ""
               asksNumber = true
             } label: {
               Label("Go to", systemImage: "number")
@@ -101,12 +103,16 @@ struct BrowseDetailEpisodes: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Go to Episode")
             .alert("Go to Episode", isPresented: $asksNumber) {
-              TextField("Number", text: $numberText)
+              if asksSeason {
+                TextField("Season", text: $seasonText)
+                  .keyboardType(.numberPad)
+              }
+              TextField("Episode", text: $numberText)
                 .keyboardType(.numberPad)
               Button("Go") { jump() }
               Button("Cancel", role: .cancel) {}
             } message: {
-              Text(model.selectedSeason.map { "Number in \(Self.seasonName($0))" } ?? "Number of the episode")
+              Text(model.selectedSeason.map { "Number in \(Self.seasonName($0))" } ?? (asksSeason ? "Season, then episode" : "Number of the episode"))
             }
           }
           Button {
@@ -125,9 +131,13 @@ struct BrowseDetailEpisodes: View {
     .padding(.top, 8)
   }
 
+  private var asksSeason: Bool { model.selectedSeason == nil && model.seasons.count > 1 }
+
   private func jump() {
     guard let number = Int(numberText.trimmingCharacters(in: .whitespaces)) else { return }
-    if !model.jump(to: number) {
+    let season = Int(seasonText.trimmingCharacters(in: .whitespaces))
+    // Without a season: the first one.
+    if !model.jump(to: number, season: asksSeason ? season ?? model.seasons.first { $0 > 0 } : nil) {
       ServiceMessages.shared.post(.info, "Episode \(number) is not in this list", "It may not be out yet, or be in another season.")
     }
   }
@@ -151,9 +161,15 @@ struct BrowseDetailEpisodes: View {
     season == 0 ? "Specials" : "Season \(season)"
   }
 
+  /// Numbered in its season for a show, like the titles of TMDB.
+  private func plainTitle(_ episode: EpisodeInfo, media: Media) -> String {
+    guard media.source == .tmdb, let season = episode.season, let local = episode.localEpisode else { return "Episode \(episode.number)" }
+    return model.seasons.count > 1 ? "S\(season)E\(local)" : "Episode \(local)"
+  }
+
   /// "5. Title" unless the title already holds the number; "Episode 5" when there is no (unique) title.
   private func displayTitle(_ episode: EpisodeInfo, media: Media) -> String {
-    let fallback = "Episode \(episode.number)"
+    let fallback = plainTitle(episode, media: media)
     guard let title = episode.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
           !model.duplicateTitleIds.contains(episode.id) else { return fallback }
     if media.episodes == 1 || media.source == .tmdb { return title }

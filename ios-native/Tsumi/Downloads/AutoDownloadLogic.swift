@@ -15,12 +15,12 @@ struct AutoDownloadMark: Codable, Hashable, Comparable {
 enum AutoDownloadLogic {
   /// A released episode the source still does not have after this long is given up.
   static let patience: TimeInterval = 14 * 24 * 3600
-  /// Episodes released at once after a long absence: only the first ones, not a whole season by surprise.
-  static let maxNew = 12
+  /// After a long absence only the latest ones, not a hundred by surprise.
+  static let maxNew = 30
 
   /// Released episodes after `last`, oldest first, once each.
   static func fresh(_ released: [AutoDownloadMark], after last: AutoDownloadMark) -> [AutoDownloadMark] {
-    Array(Set(released.filter { $0 > last })).sorted().prefix(maxNew).map { $0 }
+    Array(Set(released.filter { $0 > last }).sorted().suffix(maxNew))
   }
 
   /// Wait before asking the source again: it usually has the episode a few hours after its release.

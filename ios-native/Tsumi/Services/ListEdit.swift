@@ -14,6 +14,12 @@ struct ListEdit: Codable, Hashable {
   var clearsDates = false
   /// The title is removed from the list.
   var isDelete = false
+  // Optional: missing in the changes kept by older versions.
+  /// The user changed something else: the progress / status of the service when it is sent stays.
+  var keepsProgress: Bool?
+  var keepsStatus: Bool?
+  /// An undo: the synced profiles got theirs back on their own.
+  var skipsProfiles: Bool?
 
   static let delete = ListEdit(status: .current, progress: 0, isDelete: true)
 }

@@ -37,10 +37,6 @@ enum ShellPlayback {
 
   /// tsumi://search/<id>: DetailsModal handlePlay(id) without episode, not direct.
   static func playFromLink(_ media: Media) async {
-    if let progress = MediaListService.shared.entry(for: media)?.progress {
-      play(media, number: progress != 0 ? progress + 1 : 0)
-      return
-    }
     await playMedia(media)
   }
 
@@ -54,10 +50,6 @@ enum ShellPlayback {
         return
       }
       play(media, number: episode)
-      return
-    }
-    if let progress = MediaListService.shared.entry(for: media)?.progress, progress != 0 {
-      play(media, number: progress + 1)
       return
     }
     await playMedia(media)

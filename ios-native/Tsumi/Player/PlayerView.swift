@@ -41,6 +41,7 @@ struct PlayerView: View {
       }
       promptLayers
       panelLayers
+        .allowsHitTesting(!isLocked)
     }
     .animation(.easeInOut(duration: 0.2), value: controlsVisible)
     .animation(.easeInOut(duration: 0.2), value: controller.notice)
@@ -106,7 +107,11 @@ struct PlayerView: View {
       levels.reapplyBrightness()
     }
     .onChange(of: isCovered) { _, covered in
-      if !covered { restoreKeyboardFocus() }
+      if !covered {
+        restoreKeyboardFocus()
+        // The controls stayed while the panel was open.
+        if controlsVisible { scheduleHide() }
+      }
     }
     .onChange(of: showWatchTogether) { _, open in
       WatchTogetherClient.shared.setPlayerPanelOpen(open)
@@ -252,6 +257,7 @@ struct PlayerView: View {
 
     // Cross-device resume: "Resume at 12:34 (from PC)".
     PlayerResumeOfferView(controller: controller)
+      .allowsHitTesting(!isLocked)
   }
 
   /// Stats, notices, subtitle offset and keybind help.

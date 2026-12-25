@@ -168,7 +168,7 @@ final class BrowseSectionRowModel {
   }
 
   /// Next page when the end of the row is reached.
-  func loadMore() async {
+  func loadMore(attempt: Int = 0) async {
     guard hasNextPage, !isLoadingMore, phase == .loaded else { return }
     isLoadingMore = true
     let current = generation
@@ -181,8 +181,11 @@ final class BrowseSectionRowModel {
       hasNextPage = result.hasNextPage && added > 0
     } catch {
       AppLog.failure(.library, "Next page of the Home row \(title) failed", error, level: .warning)
+      // Tried again a few times: the connection may only be weak.
+      if attempt < 3 { try? await Task.sleep(nanoseconds: UInt64(3 + attempt * 7) * 1_000_000_000) }
       isLoadingMore = false
       guard current == generation else { return }
+      if attempt < 3 { return await loadMore(attempt: attempt + 1) }
       hasNextPage = false
     }
   }

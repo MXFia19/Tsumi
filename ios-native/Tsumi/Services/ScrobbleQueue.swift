@@ -40,6 +40,8 @@ final class ScrobbleQueue {
   @ObservationIgnored private var flushing = false
   @ObservationIgnored private var flushTask: Task<Void, Never>?
   @ObservationIgnored private var retryDelay: Double = 0
+  /// Undone while the player was still on them: not counted when it closes.
+  @ObservationIgnored private var withdrawn: Set<String> = []
 
   private init() {
     if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
@@ -70,7 +72,8 @@ final class ScrobbleQueue {
 
   /// An episode was finished and the tracker could not be told.
   func add(_ tracker: LibraryTracker, _ media: Media, _ episode: EpisodeRef) {
-    guard !media.isSoraResult, !LibrarySync.shared.tells(tracker, about: media) else { return }
+    guard !media.isSoraResult, !LibrarySync.shared.tells(tracker, about: media), Self.takes(tracker, media),
+          !withdrawn.contains("\(media.id)-\(episode.number)") else { return }
     let entry = Entry(tracker: tracker, media: media, episode: episode, date: Date())
     // Already kept: its date is the one of the first time.
     guard !pending.contains(where: { $0.id == entry.id }) else { return }
@@ -86,8 +89,25 @@ final class ScrobbleQueue {
   }
 
   /// The episode was counted by mistake ("Undo").
-  func withdraw(_ media: Media, episode: Int) {
-    save(pending.filter { $0.media.id != media.id || $0.episode.number != episode })
+  func withdraw(mediaKey: String, episode: Int) {
+    withdrawn.insert("\(mediaKey)-\(episode)")
+    if pending.contains(where: { $0.media.id == mediaKey && $0.episode.number == episode }) {
+      save(pending.filter { $0.media.id != mediaKey || $0.episode.number != episode })
+    }
+  }
+
+  /// Played again: it counts again.
+  func played(_ media: Media, _ episode: EpisodeRef) { withdrawn.remove("\(media.id)-\(episode.number)") }
+
+  /// The anime switch of each tracker.
+  private static func takes(_ tracker: LibraryTracker, _ media: Media) -> Bool {
+    guard media.source == .anilist else { return true }
+    let settings = AppSettings.shared.values
+    switch tracker {
+    case .trakt: return settings.traktScrobbleAnime
+    case .simkl: return settings.simklScrobbleAnime
+    case .mdblist: return settings.mdblistScrobbleAnime
+    }
   }
 
   /// The tracker was disconnected: its next account must not get them.

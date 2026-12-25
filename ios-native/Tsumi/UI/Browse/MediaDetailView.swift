@@ -240,11 +240,12 @@ final class BrowseDetailModel {
     return reversed ? Array(visible.reversed()) : visible
   }
 
-  /// "Go to Episode": the number shown by the rows, that is the one of its season when a season is selected. False when
-  /// that episode is not in the list.
-  func jump(to number: Int) -> Bool {
+  /// "Go to Episode": the number shown by the rows, that is the one of its season for a show. False when that episode is
+  /// not in the list.
+  func jump(to number: Int, season: Int?) -> Bool {
     let list = displayedEpisodes(now: Date())
-    guard let found = list.first(where: { (selectedSeason == nil ? $0.number : $0.localEpisode ?? $0.number) == number }) else { return false }
+    let wanted = selectedSeason ?? season ?? (seasons.count == 1 ? seasons.first : nil)
+    guard let found = list.first(where: { wanted == nil ? $0.number == number : $0.season == wanted && ($0.localEpisode ?? $0.number) == number }) else { return false }
     jumpTarget = found.id
     return true
   }
