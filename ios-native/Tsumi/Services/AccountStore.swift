@@ -66,11 +66,49 @@ extension AccountStore.Snapshot {
   }
 }
 
-/// Minimal Keychain wrapper (generic passwords of the app).
+/// Minimal Keychain wrapper (generic passwords of the app). An install signed again with another certificate loses its
+/// Keychain items but keeps its files: each value also has a copy in a protected file, left out of the backups.
 enum TsumiKeychain {
   private static let service = "org.tsumi.app.accounts"
 
+  private static func copyURL(_ account: String) -> URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("TsumiAccounts", isDirectory: true)
+      .appendingPathComponent(account + ".dat")
+  }
+
+  private static func hasCopy(_ account: String) -> Bool {
+    copyURL(account).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+  }
+
+  @discardableResult
+  private static func saveCopy(_ data: Data, for account: String) -> Bool {
+    guard var url = copyURL(account) else { return false }
+    do {
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try url.setResourceValues(values)
+      return true
+    } catch {
+      AppLog.failure(.accounts, "Saving the copy of \(account)", error, level: .warning)
+      return false
+    }
+  }
+
   static func data(for account: String) -> Data? {
+    if let data = keychainData(for: account) {
+      if !hasCopy(account) { saveCopy(data, for: account) }
+      return data
+    }
+    guard let url = copyURL(account), let data = try? Data(contentsOf: url) else { return nil }
+    AppLog.warning(.accounts, "\(account) is missing in the Keychain, taken from its copy")
+    saveKeychain(data, for: account)
+    return data
+  }
+
+  private static func keychainData(for account: String) -> Data? {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -88,8 +126,18 @@ enum TsumiKeychain {
     return result as? Data
   }
 
+  /// False when the value could be saved nowhere.
   @discardableResult
   static func set(_ data: Data, for account: String) -> Bool {
+    let copied = saveCopy(data, for: account)
+    if saveKeychain(data, for: account) { return true }
+    // An older value left in the Keychain would be read before the copy.
+    if copied { removeKeychain(account) }
+    return copied
+  }
+
+  @discardableResult
+  private static func saveKeychain(_ data: Data, for account: String) -> Bool {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -113,6 +161,17 @@ enum TsumiKeychain {
   }
 
   static func remove(_ account: String) {
+    if hasCopy(account), let url = copyURL(account) {
+      do {
+        try FileManager.default.removeItem(at: url)
+      } catch {
+        AppLog.failure(.accounts, "Removing the copy of \(account)", error)
+      }
+    }
+    removeKeychain(account)
+  }
+
+  private static func removeKeychain(_ account: String) {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
