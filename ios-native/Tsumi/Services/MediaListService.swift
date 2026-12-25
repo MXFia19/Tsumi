@@ -508,7 +508,10 @@ final class MediaListService {
   static let queuedTitle = "Saved on This Device"
 
   static func queuedText(_ account: AccountProfile) -> String {
-    "It will be sent to \(account.isAniList ? "AniList" : "MyAnimeList") when the connection is back."
+    if account.isAniList, !SessionToken.isAniListTokenUsable(account.token) {
+      return "It will be sent to AniList once you log in again."
+    }
+    return "It will be sent to \(account.isAniList ? "AniList" : "MyAnimeList") when the connection is back."
   }
 
   /// Topic of the toasts about a title: a new one takes the place of the last "Undo".
