@@ -159,6 +159,11 @@ struct ShellPlaybackSettingsSection: View {
         isOn: ShellBind.value(\.playerSkip)
       )
       ShellSettingToggle(
+        title: "Swipe for Brightness and Volume",
+        description: "Swipe up or down on the left half of the video for the brightness, on the right half for the volume. Your brightness comes back when you leave the player.",
+        isOn: ShellBind.value(\.playerSwipeLevels)
+      )
+      ShellSettingToggle(
         title: "Hold to Speed Up",
         description: "Press and hold the video (or hold Space on a keyboard) to play faster until you let go. A short tap still works as before. Not available while you watch in sync with a Watch Together lobby.",
         isOn: ShellBind.value(\.playerHoldSpeedUp)

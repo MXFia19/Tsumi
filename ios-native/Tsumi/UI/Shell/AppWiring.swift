@@ -251,6 +251,8 @@ enum ShellLifecycle {
       // List changes and watched episodes made without a connection.
       DownloadProgressQueue.shared.checkPending()
       ScrobbleQueue.shared.checkPending()
+      PositionQueue.shared.checkPending()
+      Task { @MainActor in await AutoDownload.shared.checkIfStale() }
       MediaListService.shared.checkIfStale()
       // Movie release alerts: the 6 hour loop does not run while suspended.
       MovieAlertsService.shared.checkIfStale()
@@ -343,12 +345,15 @@ enum ShellBackgroundRefresh {
       // What was watched or changed offline goes out even when the app is not opened again.
       await DownloadProgressQueue.shared.flush()
       await ScrobbleQueue.shared.flush()
+      await PositionQueue.shared.flush()
       await AppNotificationsService.shared.backgroundRefresh()
       // Let the notifications dispatched by the checks reach the queue, then deliver them now.
       try? await Task.sleep(nanoseconds: 500_000_000)
       await AppNotificationsService.shared.flushAndWait()
       // Widget snapshot + timelines, and the end of aired lock screen countdowns.
       await TsumiWidgetBridge.backgroundRefresh()
+      // Last, it takes the longest: new episodes of the titles followed.
+      await AutoDownload.shared.checkIfStale()
       complete(!Task.isCancelled)
     }
     task.expirationHandler = {

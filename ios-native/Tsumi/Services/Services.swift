@@ -66,6 +66,7 @@ final class Services {
     LibraryStore.shared.start()
     LibrarySync.shared.start()
     ScrobbleQueue.shared.start()
+    PositionQueue.shared.start()
     sections.rebuild()
     observeLifecycle()
     Task.detached(priority: .utility) {

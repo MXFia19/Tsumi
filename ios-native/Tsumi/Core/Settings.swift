@@ -105,6 +105,7 @@ struct SettingsValues: Codable, Equatable {
   var subtitleHeight = "0"           // raise of the bottom lines, percent of the video height
   var subtitleOverrideStyled = false // also the dialogue of styled (ASS) subtitles
   var streamQuality = "auto"         // auto | 1080 | 720 | 480 | 360: highest HLS variant
+  var playerSwipeLevels = true       // swipe up / down on the video: brightness, volume (PlayerLevels)
   var streamQualityMobile = "same"   // same | 1080 | 720 | 480 | 360: on mobile data
 
   // Extensions (managed by the extension manager)
@@ -132,7 +133,7 @@ struct SettingsValues: Codable, Equatable {
     case downloadQuality, downloadMaxConcurrent, downloadAsk, downloadWifiOnly, downloadCleanup
     case extensionFallback, extensionOrder
     case subtitleSize, subtitleColor, subtitleBackground, subtitleHeight, subtitleOverrideStyled
-    case streamQuality, streamQualityMobile
+    case streamQuality, streamQualityMobile, playerSwipeLevels
   }
 
   /// releasesNotify value of the Svelte app for "Not on List".
@@ -159,7 +160,7 @@ struct SettingsValues: Codable, Equatable {
       .downloadQuality, .downloadMaxConcurrent, .downloadAsk, .downloadWifiOnly, .downloadCleanup,
       .extensionFallback, .extensionOrder,
       .subtitleSize, .subtitleColor, .subtitleBackground, .subtitleHeight, .subtitleOverrideStyled,
-      .streamQuality, .streamQualityMobile
+      .streamQuality, .streamQualityMobile, .playerSwipeLevels
     ]
     return keys.map { $0.stringValue }
   }
@@ -182,6 +183,7 @@ extension SettingsValues {
     preferDubs = container.svcLossyBool(.preferDubs) ?? preferDubs
     onlineSubtitlesAuto = container.svcLossyBool(.onlineSubtitlesAuto) ?? onlineSubtitlesAuto
     playerHoldSpeedUp = container.svcLossyBool(.playerHoldSpeedUp) ?? playerHoldSpeedUp
+    playerSwipeLevels = container.svcLossyBool(.playerSwipeLevels) ?? playerSwipeLevels
     if let speed = container.svcLossyDouble(.playerHoldSpeed), PlayerHoldSpeed.speeds.contains(speed) { playerHoldSpeed = speed }
     w2gAutoSync = container.svcLossyBool(.w2gAutoSync) ?? w2gAutoSync
     w2gDisplayName = container.settingsValue(String.self, .w2gDisplayName) ?? w2gDisplayName

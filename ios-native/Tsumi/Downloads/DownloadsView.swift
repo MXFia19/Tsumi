@@ -75,6 +75,7 @@ struct DownloadsView: View {
           }
         }
       }
+      AutoDownloadSection()
       ForEach(groups) { group in
         Section {
           ForEach(group.items) { item in
@@ -417,57 +418,83 @@ struct DownloadEpisodeButton: View {
   }
 }
 
-/// "Download Next Episodes" of the details (next to Watch Now): 1 / 3 / 5 / 12 episodes after the list progress, or
-/// all the released ones left. TMDB shows are downloaded episode by episode from the episode list.
+/// Download menu of the details (next to Watch Now): the next episodes after the list progress, the seasons of a show,
+/// and the automatic download of the new ones.
 @MainActor
 struct DownloadNextMenu: View {
   let media: Media
+  /// Episode list of the details: the seasons of a TMDB show come from it.
+  var episodes: [EpisodeInfo] = []
 
   var body: some View {
     let isShow = media.source == .tmdb && media.format != .movie
-    let released = AnimeHelpers.maxEpisode(media, playable: true)
-    let entry = BrowseMediaInfo.entry(media)
-    let progress = entry?.status == .completed ? 0 : (entry?.progress ?? 0)
-    let remaining = max(released - progress, 0)
-    if !isShow && released > 0 && media.status != .notYetReleased {
-      if released == 1 {
-        Button {
-          DownloadOptionsPresenter.shared.download(media: media, episodes: [(ref: EpisodeRef(number: 1, season: nil, localEpisode: nil), title: nil)])
-        } label: {
-          icon
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Download")
-      } else {
-        Menu {
-          Section("After episode \(progress)") {
-            ForEach([1, 3, 5, 12].filter { $0 < remaining }, id: \.self) { count in
-              Button(count == 1 ? "Next episode" : "Next \(count) episodes") {
-                download(count, progress: progress, released: released)
-              }
-            }
-            if remaining > 0 {
-              Button("\(progress > 0 ? "All remaining" : "All") (\(remaining))") {
-                download(remaining, progress: progress, released: released)
-              }
-            } else {
-              Text("No released episode left to watch.")
-            }
-          }
-        } label: {
-          icon
-        }
-        .accessibilityLabel("Download Next Episodes")
+    let released = isShow ? 0 : AnimeHelpers.maxEpisode(media, playable: true)
+    let isSingle = released == 1 && (media.isMovie || media.episodes == 1)
+    let canFollow = AutoDownload.canFollow(media)
+    if isSingle && media.status != .notYetReleased {
+      Button {
+        DownloadOptionsPresenter.shared.download(media: media, episodes: [(ref: EpisodeRef(number: 1, season: nil, localEpisode: nil), title: nil)])
+      } label: {
+        icon
       }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Download")
+    } else if !media.isMovie && !media.isSoraResult && (canFollow || (isShow ? !releasedInfos.isEmpty : released > 0 && media.status != .notYetReleased)) {
+      Menu {
+        if isShow {
+          showItems
+        } else if released > 0 && media.status != .notYetReleased {
+          animeItems(released)
+        }
+        if canFollow {
+          Section {
+            Toggle("Download New Episodes Automatically", isOn: Binding(
+              get: { AutoDownload.shared.isFollowing(media) },
+              set: { $0 ? AutoDownload.shared.follow(media) : AutoDownload.shared.unfollow(media.id) }
+            ))
+          }
+        }
+      } label: {
+        icon
+      }
+      .accessibilityLabel("Download Episodes")
     }
   }
 
   private var icon: some View {
-    Image(systemName: "arrow.down.to.line")
-      .font(.system(size: 17, weight: .semibold))
+    let isFollowing = AutoDownload.shared.isFollowing(media)
+    return Image(systemName: isFollowing ? "arrow.down.circle.dotted" : "arrow.down.to.line")
+      .font(.system(size: isFollowing ? 20 : 17, weight: .semibold))
       .foregroundStyle(.white)
       .frame(width: 44, height: 44)
       .background(BrowsePalette.cardStrong, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+  }
+
+  private var progress: Int {
+    let entry = BrowseMediaInfo.entry(media)
+    return entry?.status == .completed ? 0 : (entry?.progress ?? 0)
+  }
+
+  // MARK: Anime
+
+  @ViewBuilder
+  private func animeItems(_ released: Int) -> some View {
+    let progress = self.progress
+    let remaining = max(released - progress, 0)
+    Section("After episode \(progress)") {
+      ForEach([1, 3, 5, 12].filter { $0 < remaining }, id: \.self) { count in
+        Button(count == 1 ? "Next episode" : "Next \(count) episodes") {
+          download(count, progress: progress, released: released)
+        }
+      }
+      if remaining > 0 {
+        Button("\(progress > 0 ? "All remaining" : "All") (\(remaining))") {
+          download(remaining, progress: progress, released: released)
+        }
+      } else {
+        Text("No released episode left to watch.")
+      }
+    }
   }
 
   private func download(_ count: Int, progress: Int, released: Int) {
@@ -476,6 +503,50 @@ struct DownloadNextMenu: View {
     guard first <= last else { return }
     let episodes = (first...last).map { (ref: EpisodeRef(number: $0, season: nil, localEpisode: nil), title: String?.none) }
     DownloadOptionsPresenter.shared.download(media: media, episodes: episodes)
+  }
+
+  // MARK: Shows
+
+  /// Released episodes, specials left out. Without a date, only those of a show that ended.
+  private var releasedInfos: [EpisodeInfo] {
+    let now = Date()
+    return episodes.filter { info in
+      guard (info.season ?? 0) > 0 else { return false }
+      return info.airDate.map { $0 <= now } ?? (media.status == .finished)
+    }
+  }
+
+  @ViewBuilder
+  private var showItems: some View {
+    let progress = self.progress
+    let missing = releasedInfos.filter { DownloadCenter.shared.item(media: media, episode: $0.ref) == nil }
+    let next = missing.filter { $0.number > progress }
+    let seasons = Array(Set(missing.compactMap(\.season))).sorted()
+    if missing.isEmpty {
+      Text("No released episode left to download.")
+    } else {
+      if next.count > 1 {
+        Section(progress > 0 ? "Not watched yet" : "From the start") {
+          ForEach([1, 3, 5].filter { $0 < next.count }, id: \.self) { count in
+            Button(count == 1 ? "Next episode" : "Next \(count) episodes") { download(Array(next.prefix(count))) }
+          }
+        }
+      }
+      Section("Seasons") {
+        ForEach(seasons, id: \.self) { season in
+          let all = missing.filter { $0.season == season }
+          let unwatched = all.filter { $0.number > progress }
+          if !unwatched.isEmpty && unwatched.count < all.count {
+            Button("Rest of Season \(season) (\(unwatched.count))") { download(unwatched) }
+          }
+          Button("Season \(season) (\(all.count))") { download(all) }
+        }
+      }
+    }
+  }
+
+  private func download(_ infos: [EpisodeInfo]) {
+    DownloadOptionsPresenter.shared.download(media: media, episodes: infos.map { (ref: $0.ref, title: $0.title) })
   }
 }
 

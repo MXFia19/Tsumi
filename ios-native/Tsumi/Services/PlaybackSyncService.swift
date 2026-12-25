@@ -77,6 +77,16 @@ final class PlaybackSyncService {
     var progress: Int?
   }
 
+  enum NoteResult {
+    case saved
+    /// Nothing to write any more: a newer position, another setting...
+    case refused
+    /// The title is not on the list: it has no note.
+    case notListed
+    /// No answer.
+    case failed
+  }
+
   struct PendingResume {
     var mediaKey: String
     var episode: Int
@@ -93,7 +103,7 @@ final class PlaybackSyncService {
   /// Resume asked from the details, applied when that episode is opened in the player.
   @ObservationIgnored var pendingResume: PendingResume?
   @ObservationIgnored private var lastRead: [String: (entry: NoteEntry, date: Date)] = [:]
-  @ObservationIgnored private var chains: [String: Task<Bool, Never>] = [:]
+  @ObservationIgnored private var chains: [String: Task<NoteResult, Never>] = [:]
   @ObservationIgnored private weak var session: PlaybackSyncSession?
   @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -211,9 +221,9 @@ final class PlaybackSyncService {
   }
 
   /// One read-modify-write at a time per entry.
-  private func serial(_ key: String, _ work: @escaping @MainActor () async -> Bool) async -> Bool {
+  private func serial(_ key: String, _ work: @escaping @MainActor () async -> NoteResult) async -> NoteResult {
     let previous = chains[key]
-    let task = Task { @MainActor () -> Bool in
+    let task = Task { @MainActor () -> NoteResult in
       _ = await previous?.value
       return await work()
     }
@@ -280,15 +290,48 @@ final class PlaybackSyncService {
 
   /// Writes `position` in the note (replacing the previous Tsumi line), or removes the line when nil (keeping a
   /// line about an episode after `upToEpisode`: another device moved on). Only for an entry already on the list.
+  /// Without an answer it is kept and sent later (PositionQueue).
   @discardableResult
-  func saveNotePosition(_ media: Media, _ position: NotePosition?, upToEpisode: Int? = nil) async -> Bool {
-    guard let service = noteService(media) else { return false }
+  func saveNotePosition(_ media: Media, _ position: NotePosition?, episode: EpisodeRef) async -> Bool {
+    let account = AccountStore.shared.current?.id
+    let result = await writeNotePosition(media, position, upToEpisode: position == nil ? episode.number : nil)
+    guard let account else { return result == .saved }
+    switch result {
+    case .saved: PositionQueue.shared.remove(account: account, media: media)
+    case .failed: PositionQueue.shared.add(account: account, media: media, episode: episode, position: position)
+    case .refused, .notListed: break
+    }
+    return result == .saved
+  }
+
+  /// A position kept by PositionQueue: not written over a newer one, nor for an episode watched since.
+  func sendNotePosition(_ entry: PositionQueue.Entry) async -> NoteResult {
+    await writeNotePosition(entry.media, entry.position, upToEpisode: entry.position == nil ? entry.episode.number : nil, keptSince: entry.date)
+  }
+
+  /// Same on Trakt, for movies and shows.
+  func sendTraktPosition(_ entry: PositionQueue.Entry) async -> NoteResult {
+    let trakt = TraktService.shared
+    guard AppSettings.shared.values.traktScrobble, let position = entry.position, let duration = position.duration, duration > 0 else { return .refused }
+    if let list = MediaStore.shared.media(entry.media.id)?.listEntry, list.status == .completed || list.progress >= entry.episode.number { return .refused }
+    guard let target = await trakt.target(for: entry.media, episode: entry.episode) else { return ServiceNetworkMonitor.shared.isOnline ? .refused : .failed }
+    let items = await trakt.playback(fresh: true)
+    if let known = items.first(where: { target.matches($0) }), let at = TraktService.date(known), at > entry.date { return .refused }
+    switch ScrobbleQueue.outcome(await trakt.scrobble(ScrobbleAction.pause.path, target: target, progress: position.time / duration * 100)) {
+    case .sent: return .saved
+    case .later: return .failed
+    case .unknown: return .refused
+    }
+  }
+
+  private func writeNotePosition(_ media: Media, _ position: NotePosition?, upToEpisode: Int?, keptSince: Date? = nil) async -> NoteResult {
+    guard let service = noteService(media) else { return .refused }
     let key = Self.cacheKey(media, service)
     let account = AccountStore.shared.current?.id
     return await serial(key) { [weak self] in
-      guard let self else { return false }
+      guard let self else { return .failed }
       // A position of the previous profile is never written to the note of the current one.
-      guard AccountStore.shared.current?.id == account else { return false }
+      guard AccountStore.shared.current?.id == account else { return .failed }
       let cached = self.lastRead[key]
       let fresh: NoteEntry?
       if let cached, Date().timeIntervalSince(cached.date) < Self.readReuse {
@@ -296,15 +339,21 @@ final class PlaybackSyncService {
       } else {
         fresh = await self.readEntry(media, service)
       }
-      guard let entry = fresh, entry.exists, !entry.unknown else { return false }
+      guard let entry = fresh else { return .failed }
+      guard entry.exists else { return .notListed }
+      guard !entry.unknown else { return .refused }
       let current = entry.notes
+      if let keptSince {
+        if let written = PlaybackPositionNote.read(current), written.at > keptSince { return .refused }
+        if let position, (entry.progress ?? 0) >= position.episode { return .refused }
+      }
       if position == nil {
-        if !PlaybackPositionNote.hasLine(current) { return true }
-        if let written = PlaybackPositionNote.read(current), let upToEpisode, written.episode > upToEpisode { return true }
+        if !PlaybackPositionNote.hasLine(current) { return .saved }
+        if let written = PlaybackPositionNote.read(current), let upToEpisode, written.episode > upToEpisode { return .saved }
       }
       let next = PlaybackPositionNote.with(current, position)
-      if next == current { return true }
-      guard AccountStore.shared.current?.id == account else { return false }
+      if next == current { return .saved }
+      guard AccountStore.shared.current?.id == account else { return .failed }
       let ok = await self.writeNotes(media, service, next)
       if ok {
         var updated = entry
@@ -314,7 +363,7 @@ final class PlaybackSyncService {
       } else {
         self.lastRead[key] = nil
       }
-      return ok
+      return ok ? .saved : .failed
     }
   }
 
@@ -639,7 +688,7 @@ final class PlaybackSyncSession {
     guard service.noteService(item.media) != nil else { return }
     let service = self.service
     Task { @MainActor in
-      await service.saveNotePosition(item.media, nil, upToEpisode: item.episode.number)
+      await service.saveNotePosition(item.media, nil, episode: item.episode)
     }
   }
 
@@ -651,7 +700,7 @@ final class PlaybackSyncSession {
     let previous = item.written
     item.written = position
     item.writtenAt = Date()
-    if await service.saveNotePosition(item.media, position) {
+    if await service.saveNotePosition(item.media, position, episode: item.episode) {
       AppLog.debug(.library, "Playback position of \(item.media.title.display()) episode \(item.episode.number) saved for the other devices")
     } else if item.written == position {
       // Not saved (connection lost...): the same position is sent again by the next write.
@@ -681,6 +730,7 @@ final class PlaybackSyncSession {
     let percent = progress ?? (item.duration > 0 ? item.time / item.duration * 100 : 0)
     AppLog.debug(.library, "Scrobble \(action.action) of \(item.media.title.display()) episode \(item.episode.number) at \(Int(percent.isFinite ? percent : 0)) %")
     let status = await channel.send(action.action, percent)
+    if channel.tracker == .trakt, action != .start { keepTraktPosition(item, percent: percent, status: status) }
     guard action == .stop, percent >= ScrobbleQueue.watchedPercent else { return }
     let isOnline = ServiceNetworkMonitor.shared.isOnline
     // Without a connection the tracker's id of the episode may not even be known.
@@ -689,6 +739,20 @@ final class PlaybackSyncSession {
     case .later: ScrobbleQueue.shared.add(channel.tracker, item.media, item.episode)
     case .unknown: break
     }
+  }
+
+  /// Trakt could not be told where the episode was stopped: later (PositionQueue).
+  private func keepTraktPosition(_ item: Item, percent: Double, status: Int?) {
+    let isSent = status.map { ScrobbleQueue.outcome($0) == .sent } ?? false
+    if isSent || percent >= ScrobbleQueue.watchedPercent {
+      PositionQueue.shared.remove(account: nil, media: item.media)
+      return
+    }
+    let isLater = status.map { ScrobbleQueue.outcome($0) == .later } ?? !ServiceNetworkMonitor.shared.isOnline
+    // Trakt takes no position under 1 %.
+    guard isLater, percent >= 1, item.duration > 0, item.media.source == .tmdb else { return }
+    let position = NotePosition(episode: item.episode.number, time: percent / 100 * item.duration, duration: item.duration, device: PlaybackSyncService.deviceName, at: Date())
+    PositionQueue.shared.add(account: nil, media: item.media, episode: item.episode, position: position)
   }
 
   /// "Resume at 12:34 (from PC)" when the note (anime) or Trakt (shows and movies) has a newer position for this

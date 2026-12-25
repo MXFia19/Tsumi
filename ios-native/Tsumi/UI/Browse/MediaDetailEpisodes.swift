@@ -8,6 +8,11 @@ import UIKit
 @MainActor
 struct BrowseDetailEpisodes: View {
   @Bindable var model: BrowseDetailModel
+  @State private var asksNumber = false
+  @State private var numberText = ""
+
+  /// Lists shorter than this are quicker to scroll.
+  private static let jumpFrom = 20
 
   var body: some View {
     let media = model.live
@@ -52,7 +57,15 @@ struct BrowseDetailEpisodes: View {
               spoilers: spoilers,
               mark: mark
             )
+            .overlay {
+              if model.jumpTarget == episode.id {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                  .stroke(Color.accentColor, lineWidth: 2)
+                  .padding(-6)
+              }
+            }
             .padding(.horizontal, 16)
+            .id(episode.id)
           }
         }
       }
@@ -76,6 +89,26 @@ struct BrowseDetailEpisodes: View {
           if model.seasons.count > 1 {
             seasonPicker
           }
+          if count > Self.jumpFrom {
+            Button {
+              numberText = ""
+              asksNumber = true
+            } label: {
+              Label("Go to", systemImage: "number")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Go to Episode")
+            .alert("Go to Episode", isPresented: $asksNumber) {
+              TextField("Number", text: $numberText)
+                .keyboardType(.numberPad)
+              Button("Go") { jump() }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(model.selectedSeason.map { "Number in \(Self.seasonName($0))" } ?? "Number of the episode")
+            }
+          }
           Button {
             model.reversed.toggle()
           } label: {
@@ -90,6 +123,13 @@ struct BrowseDetailEpisodes: View {
     }
     .padding(.horizontal, 16)
     .padding(.top, 8)
+  }
+
+  private func jump() {
+    guard let number = Int(numberText.trimmingCharacters(in: .whitespaces)) else { return }
+    if !model.jump(to: number) {
+      ServiceMessages.shared.post(.info, "Episode \(number) is not in this list", "It may not be out yet, or be in another season.")
+    }
   }
 
   private var seasonPicker: some View {

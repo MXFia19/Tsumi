@@ -175,7 +175,7 @@ struct BrowseDetailActions: View {
         if movieAlert {
           BrowseMovieAlertButton(media: media, upcoming: BrowseMovieAlert.upcomingText(model.movieReleaseDays))
         }
-        DownloadNextMenu(media: media)
+        DownloadNextMenu(media: media, episodes: model.episodes)
         ForEach(BrowseMediaInfo.links(media)) { link in
           BrowseShareLinkButton(link: link)
         }

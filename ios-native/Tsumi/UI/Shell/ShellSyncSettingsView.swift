@@ -32,6 +32,7 @@ struct ShellWaitingChangesSection: View {
     let trackers = ScrobbleQueue.shared.pending
     let rows = lists.map { (id: $0.id, title: $0.title, detail: $0.detail) }
       + trackers.map { (id: $0.id, title: $0.title, detail: "\($0.tracker.name), episode \($0.episode.number)") }
+      + PositionQueue.shared.pending.map { (id: $0.id, title: $0.title, detail: $0.detail) }
     if !rows.isEmpty {
       Section {
         ForEach(rows.prefix(Self.shown), id: \.id) { row in
@@ -52,6 +53,7 @@ struct ShellWaitingChangesSection: View {
           Task {
             await DownloadProgressQueue.shared.retryPending()
             await ScrobbleQueue.shared.retryNow()
+            await PositionQueue.shared.retryNow()
             isSending = false
           }
         } label: {
@@ -70,6 +72,7 @@ struct ShellWaitingChangesSection: View {
             Button("Discard", role: .destructive) {
               DownloadProgressQueue.shared.discardPending()
               ScrobbleQueue.shared.discardAll()
+              PositionQueue.shared.discardAll()
             }
           }
       } header: {

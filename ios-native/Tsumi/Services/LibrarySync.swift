@@ -703,6 +703,7 @@ final class LibrarySync {
   /// would be applied to (and sent to) the next one when its name could not be read.
   func forget(_ tracker: LibraryTracker) {
     ScrobbleQueue.shared.forget(tracker)
+    if tracker == .trakt { PositionQueue.shared.dropAccount(nil) }
     loadIfNeeded()
     guard isLoaded else { return }
     file.trackers[tracker.rawValue] = nil

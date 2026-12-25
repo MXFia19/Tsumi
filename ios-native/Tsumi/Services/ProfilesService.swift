@@ -353,7 +353,10 @@ final class ProfilesService {
     AppLog.info(.accounts, "Signing out of \(signedOut?.viewer.service.rawValue ?? "no account")")
     swapProfiles(nil, newProfile: false)
     // Its offline progress can no longer be sent.
-    if let signedOut { DownloadProgressQueue.shared.dropAccount(signedOut.id) }
+    if let signedOut {
+      DownloadProgressQueue.shared.dropAccount(signedOut.id)
+      PositionQueue.shared.dropAccount(signedOut.id)
+    }
   }
 
   /// Switch to another profile; the current one moves to the other profiles.
@@ -371,6 +374,7 @@ final class ProfilesService {
     }
     reload()
     DownloadProgressQueue.shared.dropAccount(profile.id)
+    PositionQueue.shared.dropAccount(profile.id)
   }
 
   /// "Sync List Entries" switch of an other profile.

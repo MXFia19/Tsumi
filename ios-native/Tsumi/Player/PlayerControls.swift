@@ -15,6 +15,8 @@ struct PlayerControlsOverlay: View {
   var onShowWatchTogether: (() -> Void)? = nil
   /// "Search Online Subtitles…" (PlayerOnlineSubtitles.swift).
   var onSearchOnlineSubtitles: (() -> Void)? = nil
+  /// Locks the screen against touches by mistake (PlayerLockLayer).
+  var onLock: (() -> Void)? = nil
 
   var body: some View {
     ZStack {
@@ -69,6 +71,9 @@ struct PlayerControlsOverlay: View {
           onInteraction()
           onShowWatchTogether()
         }
+      }
+      if let onLock {
+        iconButton("lock.fill", label: "Lock Screen") { onLock() }
       }
       if controller.canOpenDetails {
         iconButton("eye", label: "Now Playing") { controller.openDetails() }

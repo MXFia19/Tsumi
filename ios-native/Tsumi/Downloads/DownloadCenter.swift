@@ -106,6 +106,7 @@ final class DownloadCenter {
       Task { @MainActor in DownloadCenter.shared.reattach(assetTasks: found) }
     }
     DownloadProgressQueue.shared.start()
+    AutoDownload.shared.start()
     observeConnection()
     // The segments still waiting start before the app is suspended (the session goes on without the app).
     backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in

@@ -32,6 +32,8 @@ final class BrowseDetailModel {
   var reversed = false
   /// TMDB season filter of the episode list (nil = every season).
   var selectedSeason: Int? = nil
+  /// Row to scroll to ("Go to Episode"), and the number it was asked with.
+  var jumpTarget: String? = nil
   /// Episode list before the dub air dates are applied.
   @ObservationIgnored private var rawEpisodes: [EpisodeInfo] = []
   @ObservationIgnored private var episodeToken = 0
@@ -237,6 +239,15 @@ final class BrowseDetailModel {
     }
     return reversed ? Array(visible.reversed()) : visible
   }
+
+  /// "Go to Episode": the number shown by the rows, that is the one of its season when a season is selected. False when
+  /// that episode is not in the list.
+  func jump(to number: Int) -> Bool {
+    let list = displayedEpisodes(now: Date())
+    guard let found = list.first(where: { (selectedSeason == nil ? $0.number : $0.localEpisode ?? $0.number) == number }) else { return false }
+    jumpTarget = found.id
+    return true
+  }
 }
 
 /// Details of a media (presented by the shell in a sheet when AppRouter.presentedMedia is set), with the page of one of
@@ -336,15 +347,18 @@ struct BrowseDetailScreen: View {
   /// One column. A plain VStack: an outer lazy stack of heterogeneous sections mis-estimated the content
   /// height (the sheet scrolled past the end); only the episode rows stay lazy.
   private var compactLayout: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        BrowseDetailTop(model: model)
-        BrowseDetailEpisodes(model: model)
-        BrowseDetailBottom(model: model)
-        Color.clear.frame(height: 30)
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          BrowseDetailTop(model: model)
+          BrowseDetailEpisodes(model: model)
+          BrowseDetailBottom(model: model)
+          Color.clear.frame(height: 30)
+        }
       }
+      .scrollIndicators(.hidden)
+      .modifier(BrowseEpisodeJump(model: model, proxy: proxy))
     }
-    .scrollIndicators(.hidden)
   }
 
   /// Regular width: details on the left, the episode list in its own scroll view on the right.
@@ -359,15 +373,39 @@ struct BrowseDetailScreen: View {
       }
       .scrollIndicators(.hidden)
       .frame(width: width * 0.58)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          Color.clear.frame(height: 50)
-          BrowseDetailEpisodes(model: model)
-          Color.clear.frame(height: 30)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 18) {
+            Color.clear.frame(height: 50)
+            BrowseDetailEpisodes(model: model)
+            Color.clear.frame(height: 30)
+          }
         }
+        .scrollIndicators(.hidden)
+        .modifier(BrowseEpisodeJump(model: model, proxy: proxy))
       }
-      .scrollIndicators(.hidden)
       .frame(width: width * 0.42)
+    }
+  }
+}
+
+/// Scrolls to `jumpTarget`. Twice: the height of the rows not shown yet is only estimated the first time.
+@MainActor
+private struct BrowseEpisodeJump: ViewModifier {
+  let model: BrowseDetailModel
+  let proxy: ScrollViewProxy
+
+  func body(content: Content) -> some View {
+    content.onChange(of: model.jumpTarget) { _, target in
+      guard let target else { return }
+      proxy.scrollTo(target, anchor: .center)
+      Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .center) }
+        // Its frame stays for a moment.
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
+        if model.jumpTarget == target { model.jumpTarget = nil }
+      }
     }
   }
 }

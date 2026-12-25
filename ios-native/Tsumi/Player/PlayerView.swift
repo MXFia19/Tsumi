@@ -19,6 +19,12 @@ struct PlayerView: View {
   @State private var showWatchTogether = false
   /// "Search Online Subtitles…" sheet (PlayerOnlineSubtitles.swift).
   @State private var showOnlineSubtitles = false
+  /// Touches by mistake do nothing until "Unlock" (PlayerLevels.swift).
+  @State private var isLocked = false
+  @State private var showsUnlock = false
+  @State private var unlockTask: Task<Void, Never>?
+  @State private var levels = PlayerLevels()
+  @GestureState private var isPinching = false
   @FocusState private var keyboardFocused: Bool
 
   init(controller: PlayerController) {
@@ -30,6 +36,9 @@ struct PlayerView: View {
       videoLayers
       controlLayers
       watchTogetherLayer
+      if isLocked {
+        PlayerLockLayer(showsButton: $showsUnlock, onTap: { offerUnlock() }, onUnlock: { unlock() })
+      }
       promptLayers
       panelLayers
     }
@@ -37,6 +46,7 @@ struct PlayerView: View {
     .animation(.easeInOut(duration: 0.2), value: controller.notice)
     .statusBarHidden(true)
     .persistentSystemOverlays(.hidden)
+    .defersSystemGestures(on: isLocked ? .all : [])
     .preferredColorScheme(.dark)
     .sheet(isPresented: $showEpisodes) {
       PlayerEpisodeListSheet(controller: controller)
@@ -72,6 +82,8 @@ struct PlayerView: View {
     .onDisappear {
       hideTask?.cancel()
       feedbackTask?.cancel()
+      unlockTask?.cancel()
+      levels.restoreBrightness()
       WatchTogetherClient.shared.setPlayerPanelOpen(false)
       PlayerOrientation.unlock()
       controller.viewDidDisappear()
@@ -81,8 +93,17 @@ struct PlayerView: View {
         scheduleHide()
       } else {
         hideTask?.cancel()
-        controlsVisible = true
+        if !isLocked { controlsVisible = true }
       }
+    }
+    .onChange(of: controller.failure != nil || controller.hasEnded || controller.fillerPrompt != nil) { _, needsUser in
+      if needsUser, isLocked { unlock() }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+      levels.restoreBrightness()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      levels.reapplyBrightness()
     }
     .onChange(of: isCovered) { _, covered in
       if !covered { restoreKeyboardFocus() }
@@ -131,6 +152,8 @@ struct PlayerView: View {
     gestureLayer
       .ignoresSafeArea()
 
+    PlayerLevelIndicator(levels: levels)
+
     if let feedback = seekFeedback {
       PlayerSeekFeedbackView(feedback: feedback)
         .allowsHitTesting(false)
@@ -159,7 +182,8 @@ struct PlayerView: View {
       onShowSubtitleOffset: { showSubtitleOffset = true },
       onShowKeybinds: { showKeybinds = true },
       onShowWatchTogether: { showWatchTogether = true },
-      onSearchOnlineSubtitles: { showOnlineSubtitles = true }
+      onSearchOnlineSubtitles: { showOnlineSubtitles = true },
+      onLock: { lock() }
     )
     .opacity(controlsVisible ? 1 : 0)
     .allowsHitTesting(controlsVisible)
@@ -278,21 +302,62 @@ struct PlayerView: View {
   /// seeks back/forward by `playerSeek`; pinch toggles the video cover; a long press plays faster while held
   /// (PlayerHoldSpeedGesture).
   private var gestureLayer: some View {
-    HStack(spacing: 0) {
-      tapZone(forward: false)
-      tapZone(forward: true)
-    }
-    .simultaneousGesture(
-      MagnifyGesture()
-        .onEnded { value in
-          if value.magnification > 1.15 {
-            controller.setVideoFill(true)
-          } else if value.magnification < 0.87 {
-            controller.setVideoFill(false)
+    GeometryReader { proxy in
+      HStack(spacing: 0) {
+        tapZone(forward: false)
+        tapZone(forward: true)
+      }
+      .simultaneousGesture(
+        MagnifyGesture()
+          .updating($isPinching) { _, state, _ in state = true }
+          .onEnded { value in
+            if value.magnification > 1.15 {
+              controller.setVideoFill(true)
+            } else if value.magnification < 0.87 {
+              controller.setVideoFill(false)
+            }
           }
-        }
-    )
-    .modifier(PlayerHoldSpeedGesture(controller: controller))
+      )
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 20)
+          .onChanged { value in
+            guard AppSettings.shared.values.playerSwipeLevels, !isPinching, !controller.isHoldingOrJustHeld else { return }
+            levels.changed(value, in: proxy.size, controller: controller)
+          }
+          .onEnded { _ in levels.ended() }
+      )
+      .modifier(PlayerHoldSpeedGesture(controller: controller))
+    }
+  }
+
+  // MARK: - Screen lock
+
+  private func lock() {
+    hideTask?.cancel()
+    controller.cancelHoldSpeed()
+    showSubtitleOffset = false
+    showKeybinds = false
+    showWatchTogether = false
+    controlsVisible = false
+    isLocked = true
+    offerUnlock()
+  }
+
+  /// A tap on the locked screen: the button, for three seconds.
+  private func offerUnlock() {
+    showsUnlock = true
+    unlockTask?.cancel()
+    unlockTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      if !Task.isCancelled { showsUnlock = false }
+    }
+  }
+
+  private func unlock() {
+    unlockTask?.cancel()
+    showsUnlock = false
+    isLocked = false
+    revealControls()
   }
 
   private func tapZone(forward: Bool) -> some View {
@@ -368,6 +433,7 @@ struct PlayerView: View {
   }
 
   private func revealControls() {
+    if isLocked { return }
     if !controlsVisible { controlsVisible = true }
     scheduleHide()
   }
@@ -399,6 +465,10 @@ struct PlayerView: View {
     // Key up: only Space's, when its press is pending or held (hold to speed up, PlayerHoldSpeed.swift).
     if press.phase == .up {
       return press.key == .space && controller.releaseHoldSpeedKey() ? .handled : .ignored
+    }
+    if isLocked {
+      offerUnlock()
+      return .handled
     }
     // The Watch Together panel has a text field: its keys are not player shortcuts.
     if showWatchTogether {
