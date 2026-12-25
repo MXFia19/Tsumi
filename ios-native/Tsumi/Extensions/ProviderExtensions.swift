@@ -288,7 +288,7 @@ enum SeanimeSupport {
   }
 
   /// seanimeStreams: the servers in the extension's order, the best quality first in each one.
-  static func streams(_ answers: [(name: String, server: [String: Any]?)], preferred: ([[String: String]]) -> String?) -> (streams: [[String: Any]], subtitles: String?) {
+  static func streams(_ answers: [(name: String, server: [String: Any]?)], preferred: ([[String: String]]) -> String?) -> (streams: [[String: Any]], subtitles: String?, all: [Any]) {
     var streams: [[String: Any]] = []
     var urls = Set<String>()
     var subtitleSource: [String: Any]?
@@ -314,7 +314,7 @@ enum SeanimeSupport {
         streams.append(["title": quality.isEmpty ? label : "\(label) · \(quality)", "streamUrl": url, "headers": headers])
       }
     }
-    return (streams, subtitleSource.flatMap { pickSubtitle($0["subtitles"], preferred: preferred) })
+    return (streams, subtitleSource.flatMap { pickSubtitle($0["subtitles"], preferred: preferred) }, subtitleSource?["subtitles"] as? [Any] ?? [])
   }
 
   /// applyStoreChanges: the $store changes of a call ({ set, removed, cleared }) applied to the kept store.
@@ -496,7 +496,7 @@ enum NuvioSupport {
   }
 
   /// nuvioStreams: http(s) links only, each one once, in the repository's order.
-  static func streams(_ answers: [(scraper: NuvioScraper, streams: [Any])], preferred: ([[String: String]]) -> String?) -> (streams: [[String: Any]], subtitles: String?) {
+  static func streams(_ answers: [(scraper: NuvioScraper, streams: [Any])], preferred: ([[String: String]]) -> String?) -> (streams: [[String: Any]], subtitles: String?, all: [Any]) {
     var out: [[String: Any]] = []
     var seen = Set<String>()
     var subtitles: [Any]?
@@ -519,7 +519,7 @@ enum NuvioSupport {
       let language = ExtensionJSON.truthyString(sub["language"]) ?? ExtensionJSON.truthyString(sub["lang"]) ?? ""
       return ["url": url, "lang": language, "label": ExtensionJSON.truthyString(sub["name"]) ?? ExtensionJSON.truthyString(sub["label"]) ?? ""]
     }
-    return (out, entries.isEmpty ? nil : preferred(entries))
+    return (out, entries.isEmpty ? nil : preferred(entries), subtitles ?? [])
   }
 }
 
@@ -709,7 +709,7 @@ final class SeanimeExtension: @unchecked Sendable {
       }
       throw ExtensionFailure("No streams found for this episode")
     }
-    return ["streams": result.streams, "subtitles": result.subtitles.map { $0 as Any } ?? NSNull()]
+    return ["streams": result.streams, "subtitles": result.subtitles.map { $0 as Any } ?? NSNull(), "allSubtitles": result.all]
   }
 }
 
@@ -888,7 +888,7 @@ final class NuvioRepository: @unchecked Sendable {
     guard !result.streams.isEmpty else {
       throw ExtensionFailure(errors.first.map { "No streams found (\($0))" } ?? "No streams found for this title")
     }
-    return ["streams": result.streams, "subtitles": result.subtitles.map { $0 as Any } ?? NSNull()]
+    return ["streams": result.streams, "subtitles": result.subtitles.map { $0 as Any } ?? NSNull(), "allSubtitles": result.all]
   }
 
   private func run(

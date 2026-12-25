@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 struct ExtensionSettingsView: View {
   @State private var showAddDialog = false
+  @State private var showTest = false
   @State private var sourceURL = ""
   @State private var pendingSource = false
   @State private var failedSource: String? = nil
@@ -64,6 +65,8 @@ struct ExtensionSettingsView: View {
           emptyCard
         } else {
           defaultSection
+          backupSection
+          testButton
           Text("Extensions")
             .font(.headline)
             .foregroundStyle(.white)
@@ -87,6 +90,9 @@ struct ExtensionSettingsView: View {
       addDialog
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+    .sheet(isPresented: $showTest) {
+      ExtensionTestView()
     }
     .confirmationDialog(
       menuDeleteTitle,
@@ -225,6 +231,81 @@ struct ExtensionSettingsView: View {
     .background(ExtensionPalette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.accentColor, lineWidth: 1))
     .opacity(ext.enabled ? 1 : 0.4)
+  }
+
+  // MARK: Backups and test
+
+  @ViewBuilder
+  private var backupSection: some View {
+    let backups = manager.backups
+    if !backups.isEmpty {
+      VStack(alignment: .leading, spacing: 10) {
+        Toggle(isOn: Binding(
+          get: { AppSettings.shared.values.extensionFallback },
+          set: { AppSettings.shared.values.extensionFallback = $0 }
+        )) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Backup Extensions")
+              .font(.headline)
+              .foregroundStyle(.white)
+            Text("When the default extension fails, the next ones are tried in this order. Also used by the downloads whose source you did not choose.")
+              .font(.footnote)
+              .foregroundStyle(ExtensionPalette.muted)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        if AppSettings.shared.values.extensionFallback {
+          ForEach(Array(backups.enumerated()), id: \.element.key) { index, ext in
+            HStack(spacing: 10) {
+              Text("\(index + 1)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(ExtensionPalette.muted)
+              Text(ext.displayName)
+                .font(.subheadline)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+              Spacer(minLength: 8)
+              if backups.count > 1 {
+                moveButton("chevron.up", label: "Move \(ext.displayName) up", disabled: index == 0) { manager.moveBackup(ext.key, by: -1) }
+                moveButton("chevron.down", label: "Move \(ext.displayName) down", disabled: index == backups.count - 1) { manager.moveBackup(ext.key, by: 1) }
+              }
+            }
+          }
+        }
+      }
+      .padding(15)
+      .background(ExtensionPalette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+      .padding(.bottom, 20)
+    }
+  }
+
+  private func moveButton(_ systemImage: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: systemImage)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(disabled ? ExtensionPalette.dimmed : Color.white)
+        .frame(width: 44, height: 36)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(disabled)
+    .accessibilityLabel(label)
+  }
+
+  private var testButton: some View {
+    Button {
+      showTest = true
+    } label: {
+      Label("Test Extensions", systemImage: "stethoscope")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(ExtensionPalette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(manager.enabledKeys.isEmpty)
+    .padding(.bottom, 20)
   }
 
   // MARK: Extension cards

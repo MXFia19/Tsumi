@@ -95,10 +95,14 @@ struct SettingsValues: Codable, Equatable {
   var downloadQuality = "highest"    // highest | 1080 | 720 | 480 | 360 | lowest (HLS variant)
   var downloadMaxConcurrent = 2      // simultaneous downloads (1-5)
   var downloadAsk = true             // download sheet: source, quality, audio
+  var downloadWifiOnly = true        // no transfer on mobile data or a personal hotspot
+  var downloadCleanup = "never"      // never | watched | keep3: downloaded episodes deleted once watched
 
   // Extensions (managed by the extension manager)
   var defaultExtension: String?
   var starredExtension: String?
+  var extensionFallback = true       // the next extension is tried when one fails
+  var extensionOrder: [String] = []  // order of those tries (keys), the others after
 
   enum CodingKeys: String, CodingKey {
     case volume, playerAutoplay, playerPause, playerAutocomplete, playerAutocompleteThreshold, playerSeek, playerSkip
@@ -116,7 +120,8 @@ struct SettingsValues: Codable, Equatable {
     case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
     case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows, homeForYouRows
     case queryComplexity, defaultExtension, starredExtension
-    case downloadQuality, downloadMaxConcurrent, downloadAsk
+    case downloadQuality, downloadMaxConcurrent, downloadAsk, downloadWifiOnly, downloadCleanup
+    case extensionFallback, extensionOrder
   }
 
   /// releasesNotify value of the Svelte app for "Not on List".
@@ -140,7 +145,8 @@ struct SettingsValues: Codable, Equatable {
       .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
       .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows, .homeForYouRows,
       .queryComplexity, .defaultExtension, .starredExtension,
-      .downloadQuality, .downloadMaxConcurrent, .downloadAsk
+      .downloadQuality, .downloadMaxConcurrent, .downloadAsk, .downloadWifiOnly, .downloadCleanup,
+      .extensionFallback, .extensionOrder
     ]
     return keys.map { $0.stringValue }
   }
@@ -241,9 +247,13 @@ extension SettingsValues {
     }
     if let concurrent = container.svcLossyInt(.downloadMaxConcurrent) { downloadMaxConcurrent = min(max(concurrent, 1), 5) }
     downloadAsk = container.svcLossyBool(.downloadAsk) ?? downloadAsk
+    downloadWifiOnly = container.svcLossyBool(.downloadWifiOnly) ?? downloadWifiOnly
+    if let cleanup = container.settingsValue(String.self, .downloadCleanup), ["never", "watched", "keep3"].contains(cleanup) { downloadCleanup = cleanup }
 
     defaultExtension = container.settingsValue(String.self, .defaultExtension)
     starredExtension = container.settingsValue(String.self, .starredExtension)
+    extensionFallback = container.svcLossyBool(.extensionFallback) ?? extensionFallback
+    extensionOrder = container.settingsValue([String].self, .extensionOrder) ?? []
   }
 }
 

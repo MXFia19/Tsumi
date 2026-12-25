@@ -6,6 +6,14 @@ import Foundation
 
 /// One episode ready to play. Mirrors the single "file" the Svelte app builds in
 /// ExtensionResults.launchPlayer (url, streamHeaders, streamServers, activeServerIndex, subtitle, media/episode).
+struct PlayerSubtitleFile: Hashable {
+  var url: URL
+  var name: String
+  var language: String?
+  /// Not picked on its own when the preferred subtitle language is None.
+  var isExtra: Bool
+}
+
 struct PlaybackSession: Hashable {
   var media: Media
   var episode: EpisodeRef
@@ -17,6 +25,8 @@ struct PlaybackSession: Hashable {
   var subtitleURL: URL?
   /// Headers used to fetch `subtitleURL`; defaults to the selected server headers (Svelte passes streamHeaders).
   var subtitleHeaders: [String: String]?
+  /// Subtitle files of a downloaded episode.
+  var localSubtitles: [PlayerSubtitleFile] = []
   /// Saved position to resume from (the player starts 5 s earlier, like loadAnimeProgress).
   var startTime: Double?
   /// Filler/recap flags when already known; nil = looked up on Jikan like the Svelte filler prompt.

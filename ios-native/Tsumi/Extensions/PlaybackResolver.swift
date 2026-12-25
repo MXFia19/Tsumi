@@ -262,6 +262,23 @@ enum PlaybackResolver {
     )
   }
 
+  /// Result that is the title itself, for an extension used without the user looking at its results.
+  static func sameTitle(_ results: [ExtensionSearchResult], media: Media) -> ExtensionSearchResult? {
+    let titles = media.title.all + media.synonyms
+    return results.first { TitleMatch.matches($0.title, titles: titles) }
+  }
+
+  /// Backup of the default extension: the same title and the requested episode, or an error.
+  @MainActor
+  static func resolveBackup(_ ext: LoadedExtension, media: Media, episode: EpisodeRef) async throws -> PlaybackSourceStream {
+    let title = ExtensionContext.shared.displayTitle(media)
+    return try await withDeadline(45) {
+      let results = try await scoredResults(ext, title: title, media: media)
+      guard let best = sameTitle(results, media: media) else { throw PlaybackResolutionError.noResults }
+      return try await resolveSourceStream(ext, href: best.href, episode: episode, title: best.title, strict: true)
+    }
+  }
+
   /// Play from a Sora module result the title was opened from on the Search page (SoraPreferredSources): episodes of
   /// that result, the requested episode, its stream; no search. Strict: a result listing several episodes but not the
   /// requested one fails, so the caller shows every extension instead of playing another episode.

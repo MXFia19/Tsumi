@@ -593,6 +593,7 @@ final class PlayerController {
       let headers = newSession.subtitleHeaders ?? newSession.currentServer?.headers ?? [:]
       loadExternalSubtitle(from: subtitleURL, headers: headers, name: "Subtitles")
     }
+    if !newSession.localSubtitles.isEmpty { loadLocalSubtitles(newSession.localSubtitles) }
     scheduleAutomaticOnlineSubtitles()
     updateNowPlayingMetadata()
     onEpisodeStarted?(newSession)
@@ -1453,7 +1454,8 @@ final class PlayerController {
       PlayerTrackOption(id: index, name: option.displayName.trimmingCharacters(in: .whitespacesAndNewlines), languageTag: PlayerController.languageTag(option))
     }
     legibleGroup = legible
-    legibleOptions = (legible?.options ?? []).filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+    legibleOptions = PlayerController.playableSubtitles(legible, asset: asset, files: session.localSubtitles)
+      .filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
     embeddedSubtitleTracks = legibleOptions.enumerated().map { index, option in
       PlayerTrackOption(id: index, name: PlayerController.trackName(option, index: index), languageTag: PlayerController.languageTag(option))
     }
@@ -1477,6 +1479,19 @@ final class PlayerController {
     guard !cached.isEmpty else { return options }
     let kept = options.filter { cached.contains($0) }
     return kept.isEmpty ? cached : kept
+  }
+
+  /// Subtitles inside the stream. A downloaded HLS package lists every one of them but holds a few at most: only
+  /// those, and not the ones also saved as a file.
+  private static func playableSubtitles(_ group: AVMediaSelectionGroup?, asset: AVURLAsset, files: [PlayerSubtitleFile]) -> [AVMediaSelectionOption] {
+    guard let group else { return [] }
+    guard asset.url.isFileURL, asset.url.pathExtension.lowercased() == "movpkg", let cache = asset.assetCache else { return group.options }
+    return cache.mediaSelectionOptions(in: group).filter { option in
+      !files.contains { file in
+        file.name.caseInsensitiveCompare(option.displayName) == .orderedSame
+          || (file.language != nil && PlayerLanguage.primary(file.language ?? "") == PlayerLanguage.primary(languageTag(option) ?? ""))
+      }
+    }
   }
 
   private static func trackName(_ option: AVMediaSelectionOption, index: Int) -> String {
@@ -1555,7 +1570,7 @@ final class PlayerController {
       candidates.append((choice: .embedded(track.id), name: track.name, tag: track.languageTag))
     }
     for track in externalSubtitleTracks {
-      candidates.append((choice: .external(track.id), name: track.name, tag: nil))
+      candidates.append((choice: .external(track.id), name: track.name, tag: track.languageTag))
     }
     guard !candidates.isEmpty else {
       applySubtitleChoice(.off)
@@ -1576,8 +1591,8 @@ final class PlayerController {
     let wanted = AppSettings.shared.values.subtitleLanguage
     if wanted.isEmpty {
       // "None": only the subtitle file provided by the source is turned on (addSingleSubtitleFile).
-      if let external = candidates.first(where: { if case .external = $0.choice { return true } else { return false } }) {
-        applySubtitleChoice(external.choice)
+      if let external = externalSubtitleTracks.first(where: { !$0.isExtra }) {
+        applySubtitleChoice(.external(external.id))
       } else {
         applySubtitleChoice(.off)
       }
@@ -1643,6 +1658,25 @@ final class PlayerController {
     }
   }
 
+  /// Subtitle files saved with a downloaded episode, the main one first.
+  private func loadLocalSubtitles(_ files: [PlayerSubtitleFile]) {
+    let generation = episodeGeneration
+    Task { [weak self] in
+      for file in files {
+        let cues = await Task.detached(priority: .userInitiated) { () -> [PlayerSubtitleCue] in
+          guard let data = try? Data(contentsOf: file.url) else { return [] }
+          return PlayerSubtitleParser.parse(data: data, fileExtension: file.url.pathExtension)
+        }.value
+        guard let self, generation == self.episodeGeneration else { return }
+        if cues.isEmpty {
+          AppLog.warning(.player, "Subtitle file \(file.name) of the download is missing or unreadable")
+        } else {
+          self.addExternalTrack(name: file.name, cues: cues, select: false, language: file.language, isExtra: file.isExtra)
+        }
+      }
+    }
+  }
+
   /// "Add Subtitles": a file picked in Files (.srt, .vtt, .ass, .ssa, .sub, .txt).
   func importSubtitleFile(at url: URL) {
     let access = url.startAccessingSecurityScopedResource()
@@ -1681,7 +1715,7 @@ final class PlayerController {
   }
 
   /// Also used by the online subtitles (PlayerOnlineSubtitles.swift).
-  func addExternalTrack(name: String, cues: [PlayerSubtitleCue], select: Bool) {
+  func addExternalTrack(name: String, cues: [PlayerSubtitleCue], select: Bool, language: String? = nil, isExtra: Bool = false) {
     nextExternalTrackID += 1
     var uniqueName = name
     var suffix = 2
@@ -1689,7 +1723,7 @@ final class PlayerController {
       uniqueName = "\(name) \(suffix)"
       suffix += 1
     }
-    let track = PlayerExternalSubtitleTrack(id: nextExternalTrackID, name: uniqueName, cues: cues)
+    let track = PlayerExternalSubtitleTrack(id: nextExternalTrackID, name: uniqueName, languageTag: language, isExtra: isExtra, cues: cues)
     externalSubtitleTracks.append(track)
     AppLog.info(.player, "Subtitles added: \(uniqueName), \(cues.count) lines")
     if select {

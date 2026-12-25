@@ -27,6 +27,13 @@ struct DefaultLoadingView: View {
         .foregroundStyle(ExtensionPalette.muted)
         .padding(.top, 15)
         .animation(.default, value: model.statusText)
+      if model.backupReason != nil {
+        Button("Choose Manually") {
+          PlaybackRequestCoordinator.shared.chooseManually(model)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.top, 15)
+      }
     }
     .padding(30)
     .frame(maxWidth: .infinity, maxHeight: .infinity)

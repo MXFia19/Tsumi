@@ -11,6 +11,7 @@ struct HLSVariant: Hashable {
   var height: Int
   var codecs: String
   var audioGroup: String
+  var subtitleGroup: String = ""
 }
 
 struct HLSRendition: Hashable {
@@ -147,7 +148,8 @@ enum DownloadHLS {
           width: size.count == 2 ? size[0] : 0,
           height: size.count == 2 ? size[1] : 0,
           codecs: values["CODECS"] ?? "",
-          audioGroup: values["AUDIO"] ?? ""
+          audioGroup: values["AUDIO"] ?? "",
+          subtitleGroup: values["SUBTITLES"] ?? ""
         ))
         pending = nil
       }
@@ -182,6 +184,16 @@ enum DownloadHLS {
   static func audioTracks(_ master: HLSMaster, for variant: HLSVariant) -> [HLSRendition] {
     guard !variant.audioGroup.isEmpty else { return [] }
     return master.renditions.filter { $0.type == "AUDIO" && $0.groupId == variant.audioGroup }
+  }
+
+  /// Subtitle renditions of a variant (separate playlists; captions inside the video have no URI).
+  static func subtitleTracks(_ master: HLSMaster, for variant: HLSVariant) -> [HLSRendition] {
+    var seen = Set<URL>()
+    return master.renditions.filter { rendition in
+      guard rendition.type == "SUBTITLES", let uri = rendition.uri,
+            variant.subtitleGroup.isEmpty || rendition.groupId == variant.subtitleGroup else { return false }
+      return seen.insert(uri).inserted
+    }
   }
 
   /// Index of the rendition the player would pick, nil when nothing matches.

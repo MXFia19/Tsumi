@@ -416,7 +416,10 @@ struct DownloadOptionsView: View {
           }
         }
         .pickerStyle(.navigationLink)
-        Toggle("Use another server if this one fails", isOn: $model.allowsOtherServers)
+      }
+      let usesBackups = AppSettings.shared.values.extensionFallback && model.extensions.count > 1
+      if usesBackups || model.servers.count > 1 {
+        Toggle(usesBackups ? "Use another server or extension if this one fails" : "Use another server if this one fails", isOn: $model.allowsOtherServers)
       }
     }
   }

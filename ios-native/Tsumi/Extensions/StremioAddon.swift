@@ -608,6 +608,7 @@ struct StremioAddon: Hashable {
     }
     var result: [String: Any] = ["streams": streams]
     result["subtitles"] = Self.pickSubtitle(first["subtitles"]) ?? NSNull()
+    result["allSubtitles"] = first["subtitles"] ?? NSNull()
     return result
   }
 

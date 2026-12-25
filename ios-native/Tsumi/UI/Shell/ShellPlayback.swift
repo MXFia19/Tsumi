@@ -198,6 +198,7 @@ enum ShellPlayback {
       servers: playback.servers,
       selectedServer: playback.selectedIndex,
       subtitleURL: playback.subtitleURL,
+      localSubtitles: playback.localSubtitles,
       episodes: episodes
     )
     let controller = PlayerController(session: session, episodeList: episodes)
@@ -215,6 +216,7 @@ enum ShellPlayback {
     servers: [StreamServer],
     selectedServer: Int,
     subtitleURL: URL?,
+    localSubtitles: [PlayerSubtitleFile] = [],
     episodes: [EpisodeInfo]
   ) -> PlaybackSession {
     let info = episodeInfo(in: episodes, for: episode)
@@ -222,7 +224,7 @@ enum ShellPlayback {
     let headers = server?.headers ?? [:]
     let saved = AnimeProgressService.shared.record(mediaKey: media.id, episode: episode.number)?.currentTime
     let startTime: Double? = saved.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-    return PlaybackSession(
+    var session = PlaybackSession(
       media: media,
       episode: episode,
       episodeTitle: info?.title,
@@ -235,6 +237,8 @@ enum ShellPlayback {
       isRecap: info?.isRecap == true ? true : nil,
       zeroEpisode: episodes.isEmpty ? nil : episodes.contains { $0.number == 0 }
     )
+    session.localSubtitles = localSubtitles
+    return session
   }
 
   /// Every hook of the player (see PARITY/player.md "Wiring notes for the app step").
@@ -253,7 +257,7 @@ enum ShellPlayback {
       let current = MediaStore.shared.media(media.id) ?? media
       // Downloaded episode: from disk, like playAnime (offline downloads).
       if let local = await DownloadCenter.shared.localPlayback(media: current, episode: ref) {
-        return ShellPlayback.session(media: current, episode: local.episode, servers: local.servers, selectedServer: 0, subtitleURL: local.subtitleURL, episodes: list)
+        return ShellPlayback.session(media: current, episode: local.episode, servers: local.servers, selectedServer: 0, subtitleURL: local.subtitleURL, localSubtitles: local.localSubtitles, episodes: list)
       }
       do {
         let resolved = try await ShellEpisodeResolver.resolve(
@@ -290,6 +294,7 @@ enum ShellPlayback {
     controller.onProgress = { [weak controller] snapshot in
       AnimeProgressService.shared.set(mediaKey: snapshot.media.id, episode: snapshot.episode.number, currentTime: snapshot.currentTime, safeDuration: snapshot.duration)
       sync.progress(snapshot, playing: controller?.isPlaying ?? false)
+      DownloadCenter.shared.notePlayback(media: snapshot.media, episode: snapshot.episode, time: snapshot.currentTime, duration: snapshot.duration)
     }
     // One closure for both end hooks (a second assignment further down replaced this one, so Trakt never got
     // its stop at 100%): the sync end, then Watch Together v2.4 (the host plays the next queued item).
@@ -319,6 +324,7 @@ enum ShellPlayback {
     // shareNowPlaying (launchPlayer) for every started episode, except the ones a peer asked for.
     controller.onEpisodeStarted = { session in
       sync.started(session)
+      ShellPlayback.cleanUpDownloads()
       if Date() < ShellState.shared.suppressShareUntil {
         ShellState.shared.suppressShareUntil = .distantPast
         return
@@ -327,6 +333,7 @@ enum ShellPlayback {
     }
     controller.onClose = { [weak controller] in
       sync.closed()
+      ShellPlayback.cleanUpDownloads()
       if let closed = controller?.session.media {
         ShellState.shared.lastWatched = MediaStore.shared.media(closed.id) ?? closed
       }
@@ -407,6 +414,14 @@ enum ShellPlayback {
     }
     // No Jikan filler / recap lookup: not an anime of MyAnimeList.
     controller.episodeFlagsLookup = nil
+  }
+
+  /// Watched downloads are deleted once the player has left their file.
+  private static func cleanUpDownloads() {
+    Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      DownloadCenter.shared.cleanUpWatched()
+    }
   }
 
   /// Display name of an installed extension / addon (Watch Together `status.source`), the key when unknown.

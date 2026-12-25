@@ -8,6 +8,8 @@ final class DefaultLoadingModel {
   let media: Media
   let episode: EpisodeRef
   var statusText = "Connecting to extension..."
+  /// The default extension failed and its backups are being tried: why it failed.
+  var backupReason: String?
   /// Episode shown instead of "Episode N": a module result with seasons plays by its place in the list, the dialog
   /// names its season and number ("S2E1", SoraResultEpisode.seasonName).
   let episodeName: String?
@@ -328,8 +330,50 @@ final class PlaybackRequestCoordinator {
     } catch {
       guard isShowing(model), !PlaybackResolver.isCancellation(error) else { return }
       AppLog.failure(.extensions, "Default extension auto-play failed", error)
-      openPicker(media: model.media, episode: model.episode, defaultFailed: true, failReason: PlaybackResolver.failureReason(error))
+      let reason = PlaybackResolver.failureReason(error)
+      if AppSettings.shared.values.extensionFallback, await playBackup(model, reason: reason) { return }
+      guard !Task.isCancelled, isShowing(model) else { return }
+      openPicker(media: model.media, episode: model.episode, defaultFailed: true, failReason: reason)
     }
+  }
+
+  /// Tries the other extensions one after the other, in the order of the settings. False when none has the episode.
+  private func playBackup(_ model: DefaultLoadingModel, reason: String) async -> Bool {
+    let manager = ExtensionManager.shared
+    guard !manager.backups.isEmpty else { return false }
+    model.backupReason = reason
+    model.statusText = "Trying the other extensions..."
+    await manager.awaitPendingLoads(manager.enabledKeys)
+    let defaultKey = manager.defaultKey
+    for ext in manager.extensionsInOrder() where ext.key != defaultKey {
+      guard !Task.isCancelled, isShowing(model) else { return true }
+      model.statusText = "Trying \(ext.displayName)..."
+      do {
+        let found = try await PlaybackResolver.resolveBackup(ext, media: model.media, episode: model.episode)
+        guard !Task.isCancelled, isShowing(model) else { return true }
+        AppLog.info(.extensions, "\(ext.key) replaces the default extension: \"\(found.source.title ?? "")\"")
+        ServiceMessages.shared.post(.info, "Played from \(ext.displayName)", "\(defaultKey.map { ShellPlayback.extensionName($0) } ?? "The default extension") failed: \(reason)")
+        switch PlaybackResolver.nextStep(media: model.media, episode: found.episode, stream: found.stream, extensionKey: ext.key) {
+        case .ready(let playback):
+          deliver(playback, source: found.source)
+        case .chooseServer(let choice):
+          serverChoiceSources = [choice.id: found.source]
+          presentation = PlaybackRequestPresentation(kind: .server(choice))
+        }
+        return true
+      } catch {
+        if PlaybackResolver.isCancellation(error) { return true }
+        AppLog.failure(.extensions, "Backup extension \(ext.key)", error, level: .warning)
+      }
+    }
+    return false
+  }
+
+  /// "Choose Manually" while the backups are tried.
+  func chooseManually(_ model: DefaultLoadingModel) {
+    guard isShowing(model) else { return }
+    cancelRunningWork()
+    openPicker(media: model.media, episode: model.episode, defaultFailed: true, failReason: model.backupReason)
   }
 
   /// The Sora module result the title was opened from (ExtensionResults.svelte playPreferred). When it fails, every
@@ -438,7 +482,7 @@ struct PlaybackRequestSheetView: View {
     case .loading(let model):
       DefaultLoadingView(model: model)
         .id(presentation.id)
-        .presentationDetents([.height(260)])
+        .presentationDetents([.height(model.backupReason == nil ? 260 : 310)])
         .presentationDragIndicator(.visible)
     case .picker(let model):
       ExtensionPickerView(model: model, onClose: { PlaybackRequestCoordinator.shared.dismiss() })

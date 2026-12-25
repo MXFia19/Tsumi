@@ -38,6 +38,17 @@ struct DownloadsView: View {
             .foregroundStyle(.secondary)
         }
       }
+      if center.waitsForWiFi && !pending.isEmpty {
+        Section {
+          Label("Downloads wait for Wi-Fi.", systemImage: "wifi")
+            .font(.subheadline)
+          Button("Use Mobile Data This Time") {
+            DownloadCenter.shared.allowMobileUntilWiFi()
+          }
+        } footer: {
+          Text("Until the next Wi-Fi connection. To always allow it: Settings > App > Downloads.")
+        }
+      }
       if items.isEmpty {
         Section {
           VStack(alignment: .leading, spacing: 6) {
@@ -230,8 +241,12 @@ struct DownloadPendingRow: View {
 
   private var statusText: String {
     switch item.status {
-    case .queued: return item.attempts > 0 ? "Waiting to retry with a fresh link…" : "Queued"
-    case .resolving: return "Getting a fresh link from the extension…"
+    case .queued:
+      if DownloadCenter.shared.waitsForWiFi { return item.bytes > 0 ? "Waiting for Wi-Fi · \(DownloadNaming.bytes(item.bytes))" : "Waiting for Wi-Fi" }
+      return item.attempts > 0 ? "Waiting to retry with a fresh link…" : "Queued"
+    case .resolving:
+      if item.failedExtensions?.isEmpty == false, let name = item.source?.extensionName { return "Trying another extension: \(name)…" }
+      return "Getting a fresh link from the extension…"
     case .paused:
       return item.bytes > 0 ? "Paused · \(DownloadNaming.bytes(item.bytes))" : "Paused"
     case .failed: return item.error ?? "Download failed"
@@ -315,7 +330,8 @@ struct DownloadCompletedRow: View {
   private var details: String {
     var parts = [DownloadNaming.bytes(item.sizeOnDisk ?? item.bytes)]
     if let quality = item.quality { parts.append("\(quality)p") }
-    if item.subtitleFile != nil { parts.append("Subtitles") }
+    let subtitles = item.subtitles?.count ?? (item.subtitleFile == nil ? 0 : 1)
+    if subtitles > 0 { parts.append(subtitles == 1 ? "Subtitles" : "\(subtitles) subtitles") }
     if let name = item.source?.extensionName { parts.append(name) }
     return parts.joined(separator: " · ")
   }
@@ -500,6 +516,11 @@ struct DownloadSettingsSection: View {
         description: "Choose the source, the quality and the audio track of each download. When off, your default extension and the settings below are used.",
         isOn: ShellBind.value(\.downloadAsk)
       )
+      ShellSettingToggle(
+        title: "Wi-Fi Only",
+        description: "Nothing is downloaded on mobile data or a personal hotspot: the queue waits for Wi-Fi.",
+        isOn: ShellBind.value(\.downloadWifiOnly)
+      )
       ShellSettingPicker(
         title: "Download Quality",
         description: "Quality picked at first when the source offers several (HLS streams). Sources with a single quality are downloaded as they are.",
@@ -514,6 +535,12 @@ struct DownloadSettingsSection: View {
           get: { String(AppSettings.shared.values.downloadMaxConcurrent) },
           set: { AppSettings.shared.values.downloadMaxConcurrent = Int($0) ?? 2 }
         )
+      )
+      ShellSettingPicker(
+        title: "Delete Watched Episodes",
+        description: "Frees space on its own: a downloaded episode is deleted when you leave it after watching it, or once three others of the same title were watched since. Episodes not watched are always kept.",
+        options: DownloadCleanup.options.map { ShellOption($0.value, $0.label) },
+        selection: ShellBind.value(\.downloadCleanup)
       )
       ShellSettingCard(title: "Storage Used", description: "Downloaded episodes are kept on this device only (not in iCloud backups).") {
         Text(DownloadNaming.bytes(center.storageUsed))

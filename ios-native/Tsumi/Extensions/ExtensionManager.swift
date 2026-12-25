@@ -554,6 +554,28 @@ final class ExtensionManager {
     return enabled.filter { $0.key == starred } + enabled.filter { $0.key != starred }
   }
 
+  /// Enabled extensions other than the default one, in the order they are tried when it fails: the user's, then the
+  /// starred one, then the list's.
+  var backups: [InstalledExtension] {
+    let order = AppSettings.shared.values.extensionOrder
+    let others = installed.filter { $0.enabled && $0.key != defaultKey }
+    func rank(_ ext: InstalledExtension) -> Int { order.firstIndex(of: ext.key) ?? (ext.key == starredKey ? order.count : order.count + 1) }
+    return others.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+  }
+
+  func moveBackup(_ key: String, by step: Int) {
+    var keys = backups.map(\.key)
+    guard let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return }
+    keys.swapAt(index, index + step)
+    AppSettings.shared.values.extensionOrder = keys
+    AppLog.info(.extensions, "Backup order: \(keys.joined(separator: ", "))")
+  }
+
+  /// Loaded extensions: the default one, then its backups.
+  func extensionsInOrder() -> [LoadedExtension] {
+    ([defaultKey].compactMap { $0 }.filter { isEnabled($0) } + backups.map(\.key)).compactMap { loaded[$0] }
+  }
+
   /// callDefault(functionName, ...args)
   func callDefault(_ functionName: String, _ arguments: [Any]) async throws -> Any? {
     guard let key = defaultKey else { throw ExtensionFailure("No default extension set") }

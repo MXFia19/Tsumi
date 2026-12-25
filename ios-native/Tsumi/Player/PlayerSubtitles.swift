@@ -222,6 +222,9 @@ struct PlayerASSLayout: Hashable, Sendable {
 struct PlayerExternalSubtitleTrack: Identifiable, Hashable {
   let id: Int
   let name: String
+  /// Known for the files of a download.
+  var languageTag: String?
+  var isExtra = false
   /// Sorted by start time.
   let cues: [PlayerSubtitleCue]
 

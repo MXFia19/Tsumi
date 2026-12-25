@@ -623,6 +623,7 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
   @ObservationIgnored private let online = ServiceLocked<Bool>(true)
   @ObservationIgnored private let anilistDown = ServiceLocked<Bool>(false)
   @ObservationIgnored private let connectionLabel = ServiceLocked<String>("not known yet")
+  @ObservationIgnored private let metered = ServiceLocked<Bool>(false)
 
   /// "Wi-Fi", "cellular, limited data"... for the log.
   var connection: String { connectionLabel.get() }
@@ -630,6 +631,12 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
   var isOnline: Bool {
     access(keyPath: \.isOnline)
     return online.get()
+  }
+
+  /// Mobile data or a personal hotspot (the last known value while offline).
+  var isMetered: Bool {
+    access(keyPath: \.isMetered)
+    return metered.get()
   }
 
   /// AniList answers "temporarily disabled" (networking.js isAnilistDown / 'offline_anilist').
@@ -669,6 +676,7 @@ final class ServiceNetworkMonitor: @unchecked Sendable {
       return true
     }
     if changed { AppLog.info(.network, "Connection: \(label)") }
+    if path.status == .satisfied, Self.change(metered, to: path.isExpensive) { notifyChange(\.isMetered) }
   }
 
   private func setOnline(_ value: Bool) {

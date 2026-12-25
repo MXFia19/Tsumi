@@ -14,6 +14,14 @@ struct ExtensionParsedStream: Hashable {
   var subtitle: URL?
   /// nil for a plain string answer (no server list).
   var servers: [ExtensionParsedServer]?
+  /// Every subtitle file of the answer (saved with a download); `subtitle` is the one the player loads.
+  var subtitles: [ExtensionSubtitle] = []
+}
+
+struct ExtensionSubtitle: Hashable {
+  var url: URL
+  var label: String
+  var language: String
 }
 
 /// Port of parseStreamResponse / getStreamServers. Accepted shapes:
@@ -28,6 +36,8 @@ enum ExtensionStreamParser {
     }
     guard let object = response as? [String: Any] else { throw ExtensionFailure("Invalid stream response") }
     let subtitle = subtitleURL(object["subtitles"]) ?? subtitleURL(object["subtitle"])
+    // `allSubtitles`: list of the Stremio, Seanime and Nuvio backends, whose `subtitles` is already the picked one.
+    let subtitles = subtitleList([object["allSubtitles"], object["subtitles"], object["subtitle"]])
 
     if let streams = object["streams"] as? [Any] {
       if let first = streams.first, first is String {
@@ -39,7 +49,7 @@ enum ExtensionStreamParser {
           index += 2
         }
         if let primary = servers.first {
-          return ExtensionParsedStream(url: primary.streamUrl ?? "", headers: primary.headers, subtitle: subtitle, servers: servers)
+          return ExtensionParsedStream(url: primary.streamUrl ?? "", headers: primary.headers, subtitle: subtitle, servers: servers, subtitles: subtitles)
         }
       }
       guard let first = streams.first, !(first is NSNull) else { throw ExtensionFailure("Invalid stream response") }
@@ -48,12 +58,12 @@ enum ExtensionStreamParser {
         return server(from: stream)
       }
       let primary = (first as? [String: Any]).map { server(from: $0) }
-      return ExtensionParsedStream(url: primary?.streamUrl ?? "", headers: primary?.headers ?? [:], subtitle: subtitle, servers: servers)
+      return ExtensionParsedStream(url: primary?.streamUrl ?? "", headers: primary?.headers ?? [:], subtitle: subtitle, servers: servers, subtitles: subtitles)
     }
 
     if let streamUrl = ExtensionJSON.truthyString(object["streamUrl"]) {
       let headers = ExtensionJSON.headers(object["headers"])
-      return ExtensionParsedStream(url: streamUrl, headers: headers, subtitle: subtitle, servers: [ExtensionParsedServer(title: "Server", streamUrl: streamUrl, headers: headers)])
+      return ExtensionParsedStream(url: streamUrl, headers: headers, subtitle: subtitle, servers: [ExtensionParsedServer(title: "Server", streamUrl: streamUrl, headers: headers)], subtitles: subtitles)
     }
     throw ExtensionFailure("Invalid stream response")
   }
@@ -98,6 +108,43 @@ enum ExtensionStreamParser {
     )
   }
 
+  /// Subtitles of several fields: strings, `{ url | file | src, lang, label }`, or flat label / URL pairs.
+  static func subtitleList(_ values: [Any?]) -> [ExtensionSubtitle] {
+    var list: [ExtensionSubtitle] = []
+    func add(_ text: String?, label: String?, language: String?) {
+      guard let text, text.range(of: "^https?:", options: [.regularExpression, .caseInsensitive]) != nil,
+            let url = URL.lenient(text), !list.contains(where: { $0.url == url }) else { return }
+      list.append(ExtensionSubtitle(url: url, label: label ?? "", language: language ?? ""))
+    }
+    func collect(_ value: Any?) {
+      if let text = ExtensionJSON.truthyString(value) {
+        add(text, label: nil, language: nil)
+      } else if let object = value as? [String: Any] {
+        add(
+          ExtensionJSON.truthyString(object["url"]) ?? ExtensionJSON.truthyString(object["file"]) ?? ExtensionJSON.truthyString(object["src"]),
+          label: ExtensionJSON.truthyString(object["label"]) ?? ExtensionJSON.truthyString(object["name"]) ?? ExtensionJSON.truthyString(object["title"]),
+          language: ExtensionJSON.truthyString(object["lang"]) ?? ExtensionJSON.truthyString(object["language"])
+        )
+      } else if let entries = value as? [Any] {
+        var label: String?
+        for entry in entries {
+          if let text = ExtensionJSON.truthyString(entry) {
+            if text.range(of: "^https?:", options: [.regularExpression, .caseInsensitive]) != nil {
+              add(text, label: label, language: nil)
+              label = nil
+            } else {
+              label = text
+            }
+          } else {
+            collect(entry)
+          }
+        }
+      }
+    }
+    for value in values { collect(value) }
+    return list
+  }
+
   /// Subtitle URL from a string, an array (strings or { url | file, lang }, French first) or an object.
   static func subtitleURL(_ value: Any?) -> URL? {
     if let text = ExtensionJSON.truthyString(value) { return URL.lenient(text) }
@@ -123,6 +170,8 @@ enum ExtensionStreamParser {
 struct ExtensionStream: Hashable {
   var servers: [StreamServer]
   var subtitleURL: URL?
+  /// Every subtitle file of the answer, saved with a download.
+  var subtitles: [ExtensionSubtitle] = []
 
   /// More than one server: the user picks one (ServerSelectorModal), unless the session remembers one.
   var needsServerChoice: Bool { servers.count > 1 }
@@ -148,6 +197,7 @@ struct ExtensionStream: Hashable {
     }
     servers = list
     subtitleURL = parsed.subtitle
+    subtitles = parsed.subtitles
   }
 
   /// Index of the server remembered for this session (sessionServer), if any.
@@ -184,6 +234,8 @@ struct ResolvedPlayback: Identifiable, Hashable {
   var servers: [StreamServer]
   var selectedIndex: Int
   var subtitleURL: URL?
+  /// Subtitle files of a downloaded episode (then `subtitleURL` is nil).
+  var localSubtitles: [PlayerSubtitleFile] = []
   var extensionKey: String
   /// "<title> - Episode <n>" (file name shown by the player, without ".mp4").
   var displayName: String

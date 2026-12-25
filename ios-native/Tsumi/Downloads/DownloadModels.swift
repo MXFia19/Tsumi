@@ -84,6 +84,8 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   /// .movpkg path relative to the home directory (hlsAsset; the container path changes between launches).
   var assetPath: String?
   var subtitleFile: String?
+  /// Every subtitle file, `subtitleFile` included (nil: saved by an older version).
+  var subtitles: [DownloadSubtitle]?
   var coverFile: String?
   var sizeOnDisk: Int64?
   var completedAt: Date?
@@ -100,6 +102,10 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   var partSize: Int64?
   /// The server ignored Range on a part: the next attempts download the file with one task.
   var preferWholeFile: Bool = false
+  /// Extensions that failed for this episode, the current one is the next in line.
+  var failedExtensions: [String]?
+  /// Watched while the automatic clean-up was on.
+  var watchedAt: Date?
 
   var displayEpisode: String {
     if let season = episode.season, let local = episode.localEpisode { return "S\(season) E\(local)" }
@@ -109,7 +115,7 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   enum CodingKeys: String, CodingKey {
     case id, media, episode, episodeTitle, createdAt, status, error, kind, source, seed, options, attempts, bytes, totalBytes, progress
     case quality, mediaFile, assetPath, subtitleFile, coverFile, sizeOnDisk, completedAt, hlsSignature, segmentsTotal, segmentsDone
-    case preferFiles, hasResumeData, partedSize, partSize, preferWholeFile
+    case preferFiles, hasResumeData, partedSize, partSize, preferWholeFile, subtitles, failedExtensions, watchedAt
   }
 
   init(id: String, media: Media, episode: EpisodeRef, episodeTitle: String?, source: DownloadSource?, seed: DownloadSeed?, options: DownloadOptions? = nil) {
@@ -157,6 +163,9 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     partedSize = try? container.decodeIfPresent(Int64.self, forKey: .partedSize)
     partSize = try? container.decodeIfPresent(Int64.self, forKey: .partSize)
     preferWholeFile = (try? container.decodeIfPresent(Bool.self, forKey: .preferWholeFile)) ?? false
+    subtitles = try? container.decodeIfPresent([DownloadSubtitle].self, forKey: .subtitles)
+    failedExtensions = try? container.decodeIfPresent([String].self, forKey: .failedExtensions)
+    watchedAt = try? container.decodeIfPresent(Date.self, forKey: .watchedAt)
   }
 }
 
@@ -178,6 +187,29 @@ enum DownloadQuality {
   static let options: [(value: String, label: String)] = [
     ("highest", "Highest"), ("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p"), ("lowest", "Lowest")
   ]
+}
+
+/// Automatic clean-up of the downloaded episodes once they are watched.
+enum DownloadCleanup {
+  static let options: [(value: String, label: String)] = [
+    ("never", "Never"), ("watched", "Once Watched"), ("keep3", "Keep the Last 3 Watched")
+  ]
+  static let kept = 3
+
+  /// Downloads to delete: watched ones only, never `playing`.
+  static func expired(_ items: [DownloadItem], mode: String, playing: Set<String>) -> [String] {
+    let watched = items.filter { $0.status == .completed && $0.watchedAt != nil }
+    switch mode {
+    case "watched":
+      return watched.map(\.id).filter { !playing.contains($0) }
+    case "keep3":
+      return Dictionary(grouping: watched, by: { $0.media.id }).values.flatMap { group in
+        group.sorted { ($0.watchedAt ?? .distantPast) > ($1.watchedAt ?? .distantPast) }.dropFirst(kept).map(\.id)
+      }.filter { !playing.contains($0) }
+    default:
+      return []
+    }
+  }
 }
 
 enum DownloadNaming {
