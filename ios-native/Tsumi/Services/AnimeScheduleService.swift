@@ -295,6 +295,8 @@ final class AnimeScheduleService: @unchecked Sendable {
     var manifestResult: ScheduleManifestCheck?
     var pageCache: [String: PageCacheEntry] = [:]
     var pollTask: Task<Void, Never>?
+    /// GitHub limits the requests of this connection (HTTP 429): not asked again before.
+    var blockedUntil: Date?
     /// Aired dub episodes per AniList id (built lazily from aired[.dub], reset when it changes).
     var dubCounts: [Int: Int]?
   }
@@ -319,13 +321,25 @@ final class AnimeScheduleService: @unchecked Sendable {
     feed.route + (schedule ? "-schedule" : "-episode-feed")
   }
 
+  /// Same files on a CDN, up to 12 hours late: used only when GitHub refuses and nothing is saved.
+  private static let mirror = "https://cdn.jsdelivr.net/gh/RockinChaos/AniSchedule@master/raw"
+
+  private func getMirrorFeed<T: Decodable>(_ name: String, as type: T.Type) async throws -> T {
+    guard let url = URL(string: "\(Self.mirror)/\(name).json") else { throw ServiceError.invalidResponse }
+    let (data, _) = try await HTTP.data(url, timeout: 60)
+    return try JSONDecoder().decode(T.self, from: data)
+  }
+
   private func getFeed<T: Decodable>(_ name: String, as type: T.Type) async throws -> T {
     guard ServiceNetworkMonitor.shared.isOnline else { throw ServiceError.offline }
     guard let url = URL(string: "\(Self.base)/\(name).json?timestamp=\(Int(Date().timeIntervalSince1970 * 1000))") else { throw ServiceError.invalidResponse }
+    if let until = state.get().blockedUntil, until > Date() { throw HTTPError.status(429, url) }
     let (data, response) = try await HTTP.data(url, timeout: 60, allowErrorStatus: true)
     guard (200..<300).contains(response.statusCode) else {
-      if response.statusCode != 404 {
-        ServiceMessages.send(.error, "Search Failed", "Failed to fetch the anime schedule(s)!")
+      if response.statusCode == 429 {
+        let wait = min(max(Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 300, 60), 3600)
+        state.update { $0.blockedUntil = Date().addingTimeInterval(wait) }
+        AppLog.warning(.library, "Schedule: GitHub limits the requests, next one in \(Int(wait)) s")
       }
       throw HTTPError.status(response.statusCode, url)
     }
@@ -377,8 +391,22 @@ final class AnimeScheduleService: @unchecked Sendable {
       }
     } catch {
       AppLog.failure(.library, "Schedule \(name) not updated, the saved copy is used when there is one", error, level: .warning)
-      guard let cached = await DiskCache.shared.get(cacheKey, as: T.self, allowExpired: true) else { throw error }
-      content = cached
+      if let cached = await DiskCache.shared.get(cacheKey, as: T.self, allowExpired: true) {
+        content = cached
+      } else {
+        do {
+          content = try await inflight.run(cacheKey + ".mirror") {
+            try await self.getMirrorFeed(name, as: T.self)
+          }
+          AppLog.info(.library, "Schedule \(name) read from the mirror")
+        } catch {
+          if ServiceNetworkMonitor.shared.isOnline, !PlaybackResolver.isCancellation(error) {
+            ServiceMessages.send(.error, "Search Failed", "Failed to fetch the anime schedule(s)!")
+          }
+          throw error
+        }
+        await DiskCache.shared.set(cacheKey, content, ttl: 315)
+      }
     }
     return content
   }

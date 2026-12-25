@@ -388,6 +388,9 @@ final class ExtensionManager {
        let same = installed.first(where: { $0.kind == .sora && $0.manifest.sourceName == result.manifest.sourceName }) {
       return same.key
     }
+    // An entry whose address was lost: adding the extension again repairs it.
+    let lost = installed.filter { $0.url.isEmpty && $0.kind == result.kind && $0.manifest.sourceName == result.manifest.sourceName }
+    if lost.count == 1 { return lost[0].key }
     let base = result.key
     guard installed.contains(where: { $0.key == base }) else { return base }
     let hashed = base + "#" + Self.shortHash(StremioAddon.baseURL(forManifest: url))
@@ -633,14 +636,56 @@ final class ExtensionManager {
 }
 
 /// Manifest URLs of the installed extensions (a configured Stremio addon keeps its private token in the URL), as one
-/// Keychain item: `{ key: url }`.
+/// Keychain item: `{ key: url }`. An install signed again with another certificate loses its Keychain items but keeps
+/// its files: a copy in a protected file, left out of the backups, gives the addresses back then.
 enum ExtensionSecretStore {
   private static let service = "org.tsumi.app.extensions"
   private static let account = "manifest-urls"
 
+  private static var copyURL: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("TsumiExtensionAddresses.json")
+  }
+
+  private static func loadCopy() -> [String: String] {
+    guard let url = copyURL, FileManager.default.fileExists(atPath: url.path) else { return [:] }
+    do {
+      return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    } catch {
+      AppLog.failure(.extensions, "Reading the copy of the extension addresses", error, level: .warning)
+      return [:]
+    }
+  }
+
+  private static func saveCopy(_ data: Data) {
+    guard var url = copyURL else { return }
+    do {
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try url.setResourceValues(values)
+    } catch {
+      AppLog.failure(.extensions, "Saving the copy of the extension addresses", error, level: .warning)
+    }
+  }
+
   /// nil when the Keychain cannot be read now (locked since the device started, or unreadable); empty when nothing
   /// is stored.
   static func loadURLs() -> [String: String]? {
+    let secured = loadKeychain()
+    let copy = loadCopy()
+    if copy.isEmpty {
+      // First launch with the copy: written from the Keychain.
+      if let secured, !secured.isEmpty, let data = try? JSONEncoder().encode(secured) { saveCopy(data) }
+      return secured
+    }
+    let lost = copy.filter { secured?[$0.key] == nil }
+    if lost.isEmpty { return secured }
+    AppLog.warning(.extensions, "\(lost.count) extension address(es) missing in the Keychain, taken from the copy")
+    return copy.merging(secured ?? [:]) { _, kept in kept }
+  }
+
+  private static func loadKeychain() -> [String: String]? {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -652,12 +697,16 @@ enum ExtensionSecretStore {
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return [:] }
     guard status == errSecSuccess, let data = result as? Data,
-          let urls = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+          let urls = try? JSONDecoder().decode([String: String].self, from: data) else {
+      AppLog.warning(.extensions, "Keychain: the extension addresses could not be read (code \(status))")
+      return nil
+    }
     return urls
   }
 
   static func saveURLs(_ urls: [String: String]) -> Bool {
     guard let data = try? JSONEncoder().encode(urls) else { return false }
+    saveCopy(data)
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -672,8 +721,11 @@ enum ExtensionSecretStore {
     if status == errSecItemNotFound {
       var insert = query
       insert.merge(attributes) { _, new in new }
-      return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
+      let added = SecItemAdd(insert as CFDictionary, nil)
+      if added != errSecSuccess { AppLog.error(.extensions, "Keychain: the extension addresses could not be added (code \(added))") }
+      return added == errSecSuccess
     }
+    AppLog.error(.extensions, "Keychain: the extension addresses could not be saved (code \(status))")
     return false
   }
 }

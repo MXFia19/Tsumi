@@ -249,7 +249,7 @@ settings, migrated once from the old UserDefaults keys) and `ServiceSettingsExtr
 | 7.10 | `getFeed` (raw GitHub feeds with timestamp, error toasts) | SCH 217-238 | `AnimeScheduleService.getFeed` | done |
 | 7.11 | `feedFromManifest` | SCH 240-248 | `feedFromManifest` | done |
 | 7.12 | `manifestChanged` (memoized 1 min, outage fallbacks) | SCH 250-278 | `manifestChanged(force:)` | done |
-| 7.13 | `feedChanged` (download, stale fallback, cache 315 s, manifest value update under a lock) | SCH 280-311 | `feedChanged` + `ScheduleManifestStore` actor | done |
+| 7.13 | `feedChanged` (download, stale fallback, cache 315 s, manifest value update under a lock) | SCH 280-311 | `feedChanged` + `ScheduleManifestStore` actor; when GitHub refuses (HTTP 429) and nothing is saved, the feed comes from jsDelivr | done |
 | 7.14 | `getMediaForRSS` / `_getMediaForRSS` ("Recent Subs / Dubs / Hentai": preferDubs filter, paging, missed episodes, AniList ids, episode metadata) | SCH 313-432 | `AnimeScheduleService.recentEpisodes(_:page:perPage:)` | partial: the preferDubs filter only looks at media already in the store (the Svelte app fetched every feed media) |
 | 7.15 | Section format filter of the feed | SCH 330-331 | — | partial: not applied; the Svelte lookup used old section titles ("Subbed Releases") and never matched, so the visible behavior is the same |
 | 7.16 | Release notifications (releasesNotify statuses + NOTONLIST, preferDubs, messages "The wait is over!", lastSub / lastDub / lastHentai) | SCH 386-424 | `AnimeScheduleService.notifyReleases` | done ('NOTONLIST' stored in `SettingsValues.releasesNotifyNotOnList`, read through `ServiceSettingsExtras`) |

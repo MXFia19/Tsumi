@@ -34,8 +34,9 @@ enum ExtensionLoader {
   static func load(manifestURL: String) async throws -> ExtensionLoadResult {
     let normalized = StremioAddon.normalizeManifestURL(manifestURL)
     if normalized.isEmpty {
-      // The Keychain lost the address (restored from a backup without it): only adding it again helps.
-      throw ExtensionFailure("The address of this extension is missing: delete it and add it again")
+      // The Keychain lost the address (app signed again, restored from a backup without it): only adding it again helps
+      // (installKey repairs the entry in place).
+      throw ExtensionFailure("The address of this extension was lost: tap Add Extension and paste it again. Until then it can't be updated")
     }
     guard let requested = URL.lenient(normalized), let requestedScheme = requested.scheme?.lowercased(),
           requestedScheme == "http" || requestedScheme == "https" else {
