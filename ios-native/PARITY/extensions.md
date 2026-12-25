@@ -298,6 +298,12 @@ Both apps run the same provider runtime (`common/modules/providers/runtime/`: `p
 | 10.21 | Seanime `fetch` of an address of Seanime's own proxy (`127.0.0.1:43211/api/v1/proxy?url=&headers=`): the address itself, a GET with the headers of the address, the request's Range, Accept / User-Agent by default (`runtime/providers.js` `__tsumiSeanimeProxied`) | same script (bundled `runtime/`) | done |
 | 10.22 | Nuvio providers list from 7 providers: search `Search by name or language` (`shownNuvioScrapers`: every word in the name or id, or a language / `movies` / `shows` named whole), sort `Repository order` / `Name (A to Z)` / `Turned on first`, `Turn all on` / `Turn all off` (`Turn shown on` / `off` while searching, `setScrapersEnabled`), `No provider matches this search.` | `NuvioProvidersList`, `NuvioSupport.shownScrapers` / `ListSort`, `ExtensionManager.setScrapersEnabled` | done |
 
+## iOS only
+
+- **Backup extensions** (`extensionFallback`, `extensionOrder`): after the default extension fails, the others are tried in
+  order. Only an exact title match (`TitleMatch`) is played, otherwise the results list opens.
+- **Test Extensions** (`ExtensionTest`): each enabled extension looks for a well-known title, its episodes and a video.
+
 ## Public API used by the app
 
 - `PlaybackRequestCoordinator.shared.play(media:episode:force:)` / `play(media:episodeNumber:force:)`;

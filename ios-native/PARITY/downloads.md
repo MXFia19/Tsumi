@@ -26,9 +26,12 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 | HLS with AES-128 keys / init segments / byte ranges | segments + keys + local playlist | segment-by-segment download + loopback server (AVFoundation does not keep AES-128 keys offline) | done |
 | Clear HLS | segments + local playlist (hls.js) | AVAssetDownloadURLSession (.movpkg), headers via AVURLAsset options; falls back to segments if it fails | done |
 | Separate audio rendition | local master + audio playlist | AVFoundation default rendition / local master (segments) | done |
-| HLS subtitle renditions (EXT-X-MEDIA SUBTITLES) | not saved | not saved | partial (external subtitle files are saved) |
+| HLS subtitle renditions (EXT-X-MEDIA SUBTITLES) | not saved | merged into one WebVTT file per track (`DownloadSubtitles`); encrypted or fMP4 ones are skipped | done (iOS only) |
+| Wi-Fi only (`downloadWifiOnly`, on by default), with a one-time override | - | `DownloadCenter.waitsForWiFi` / `allowMobileUntilWiFi` | iOS only |
+| Watched episodes deleted (`downloadCleanup`: never, watched, keep3) | - | `DownloadCenter.cleanUpWatched` | iOS only |
+| Another extension when the source fails (`extensionFallback`) | - | `DownloadCenter.tryNextExtension` | iOS only |
 | DRM / DASH / web page / torrent refused with a message | MGR | `DownloadCenter.classify` / `DownloadHLS.drmReason` | done |
-| Subtitles saved | every subtitle of the stream, the preferred language plays | the stream subtitle (French first, like the iOS parser) | done (iOS keeps one) |
+| Subtitles saved | every subtitle of the stream, the preferred language plays | every subtitle (up to 40), the preferred language plays | done |
 | Cover + metadata.json next to the media | MGR | `saveExtras`, `writeMetadata` | done |
 | Excluded from backup | n.a. (user folder) | Downloads folder + .movpkg `isExcludedFromBackup` | done |
 | Choice of the source, quality and audio track before downloading | n.a. | `DownloadOptionsView` (extension, result, server, HLS quality, audio rendition; `downloadAsk` setting) | iOS only |
