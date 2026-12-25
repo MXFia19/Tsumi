@@ -427,6 +427,7 @@ final class ProfilesService {
       BrowseFavouriteStore.shared.changed()
     }
     MediaListService.shared.accountChanged()
+    WatchTogetherClient.shared.accountChanged()
     HomeSectionsService.shared.rebuild()
     AppNotificationsService.shared.accountChanged()
   }

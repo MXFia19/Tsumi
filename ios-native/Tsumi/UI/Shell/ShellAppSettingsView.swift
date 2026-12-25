@@ -165,6 +165,7 @@ struct ShellResetSection: View {
 @MainActor
 struct ShellSettingsManagementSection: View {
   @Binding var confirming: ShellResetAction?
+  @State private var asksExport = false
 
   var body: some View {
     Section {
@@ -173,7 +174,14 @@ struct ShellSettingsManagementSection: View {
         description: "Import saved settings from your clipboard, export your current configuration to back it up or share with others, and restore everything back to default values if needed. This is especially useful for syncing preferences across devices, sharing settings with friends, or starting fresh with recommended defaults."
       )
       Button("Import from Clipboard") { importSettings() }
-      Button("Export to Clipboard") { exportSettings() }
+      Button("Export to Clipboard") { asksExport = true }
+        .confirmationDialog("Export the settings", isPresented: $asksExport, titleVisibility: .visible) {
+          Button("To Share, Without My Extensions") { exportSettings(extensions: false) }
+          Button("As My Backup, With My Extensions") { exportSettings(extensions: true) }
+          Button("Cancel", role: .cancel) {}
+        } message: {
+          Text("The address of an extension can hold your personal keys: only keep the backup for yourself.")
+        }
       Button("Reset to Defaults", role: .destructive) { confirming = .settings }
     }
   }
@@ -200,8 +208,8 @@ struct ShellSettingsManagementSection: View {
     ServiceMessages.shared.post(.error, "Failed to import settings", "Failed to import settings from clipboard, make sure the copied data is valid JSON.")
   }
 
-  private func exportSettings() {
-    guard let text = ShellSettingsTransfer.exportJSON() else { return }
+  private func exportSettings(extensions: Bool) {
+    guard let text = ShellSettingsTransfer.exportJSON(extensions: extensions) else { return }
     ShellClipboard.copy(text, detail: "settings")
   }
 }
@@ -221,6 +229,9 @@ enum ShellSettingsTransfer {
   /// the export and of "App and Device Info" (pasted in support chats), and kept as it is by an import without it.
   static let privateKeys = ["w2gTurnUsername", "w2gTurnCredential"]
 
+  /// Settings that name the extensions: they mean nothing without them.
+  static let extensionKeys = ["defaultExtension", "starredExtension", "extensionOrder"]
+
   /// The settings as a JSON object, without the private keys (export, App and Device Info).
   static func shareableSettings() -> [String: Any]? {
     guard let data = try? JSONEncoder().encode(AppSettings.shared.values),
@@ -229,7 +240,8 @@ enum ShellSettingsTransfer {
     return object
   }
 
-  static func exportJSON() -> String? {
+  /// `extensions`: with the installed extensions, whose addresses can hold personal keys.
+  static func exportJSON(extensions: Bool) -> String? {
     let values = AppSettings.shared.values
     guard var object = shareableSettings() else { return nil }
     // Svelte shape of the "Not on List" release option.
@@ -238,7 +250,11 @@ enum ShellSettingsTransfer {
     object["releasesNotify"] = releases
     object[cardsKey] = UserDefaults.standard.string(forKey: BrowseCardMode.storageKey) ?? BrowseCardMode.small.rawValue
     object[autoPictureInPictureKey] = PlayerPreferences.autoPictureInPicture
-    object[extensionsKey] = exportedExtensions()
+    if extensions {
+      object[extensionsKey] = exportedExtensions()
+    } else {
+      for key in extensionKeys { object.removeValue(forKey: key) }
+    }
     guard let output = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
     return String(data: output, encoding: .utf8)
   }
@@ -270,10 +286,12 @@ enum ShellSettingsTransfer {
     }
     let known = Set(SettingsValues.allKeys + [cardsKey, autoPictureInPictureKey, extensionsKey])
     guard root.keys.contains(where: { known.contains($0) }) else { return false }
-    // Exports leave the TURN account out: the current one stays instead of being reset to empty.
+    // Exports leave the TURN account out, and the shared ones the extensions: the current ones stay instead of being
+    // reset to empty.
     if let data = try? JSONEncoder().encode(AppSettings.shared.values),
        let current = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-      for key in privateKeys where root[key] == nil {
+      let kept = privateKeys + (root[extensionsKey] == nil ? extensionKeys : [])
+      for key in kept where root[key] == nil {
         root[key] = current[key]
       }
     }

@@ -209,9 +209,9 @@
         if (section.isSchedule && updateFeeds.includes(section.title)) {
           animeSchedule
             .feedChanged(
-              section.title.includes('Subbed')
+              section.title.includes('Recent Subs')
                 ? 'Sub'
-                : section.title.includes('Dubbed')
+                : section.title.includes('Recent Dubs')
                   ? 'Dub'
                   : 'Hentai',
               false,

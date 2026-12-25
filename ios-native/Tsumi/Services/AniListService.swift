@@ -421,7 +421,7 @@ final class AniListService: @unchecked Sendable {
     var attempt = 0
     while true {
       attempt += 1
-      await limiter.acquire(urgent: isMutation)
+      try await limiter.acquire(urgent: isMutation)
       let (data, response) = try await HTTP.data(Self.endpoint, method: "POST", headers: headers, body: body, timeout: 60, allowErrorStatus: true)
       // The limiter follows the quota AniList reports instead of assuming 90 a minute.
       await limiter.observe(

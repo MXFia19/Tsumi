@@ -190,8 +190,11 @@ final class BrowseSectionRowModel {
   private func applyFirstPage(_ result: HomeSectionPage) {
     let newMedia = Self.unique(result.media)
     let newEpisodes = Self.unique(result.episodes.map { BrowseEpisodeCardData(feed: $0) })
-    let sameMedia = !media.isEmpty && Array(media.prefix(newMedia.count)).map { $0.id } == newMedia.map { $0.id }
-    let sameEpisodes = !episodes.isEmpty && Array(episodes.prefix(newEpisodes.count)).map { $0.id } == newEpisodes.map { $0.id }
+    // The cards of the next pages may stay only when they still follow a full first page: a shorter (or empty) answer
+    // means titles left the row.
+    func follows(_ count: Int, _ shown: Int) -> Bool { count > 0 && (count == shown || (page > 1 && count < shown && result.hasNextPage)) }
+    let sameMedia = follows(newMedia.count, media.count) && Array(media.prefix(newMedia.count)).map { $0.id } == newMedia.map { $0.id }
+    let sameEpisodes = follows(newEpisodes.count, episodes.count) && Array(episodes.prefix(newEpisodes.count)).map { $0.id } == newEpisodes.map { $0.id }
     let unchanged = kind == .episodes ? sameEpisodes : sameMedia
     if !unchanged {
       media = newMedia

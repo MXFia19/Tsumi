@@ -109,12 +109,15 @@ struct DownloadsView: View {
     }
     .navigationTitle("Downloads")
     .navigationBarTitleDisplayMode(.inline)
-    .onAppear { DownloadCenter.shared.start() }
+    .onAppear {
+      DownloadCenter.shared.start()
+      ScreenAwake.set(.downloads, center.needsAppOpen && items.contains { $0.status.isRunning })
+    }
     // The device locking itself would stop the downloads.
     .onChange(of: center.needsAppOpen && items.contains { $0.status.isRunning }, initial: true) { _, keepsOn in
-      UIApplication.shared.isIdleTimerDisabled = keepsOn
+      ScreenAwake.set(.downloads, keepsOn)
     }
-    .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    .onDisappear { ScreenAwake.set(.downloads, false) }
     .confirmationDialog(
       "Delete this episode?",
       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),

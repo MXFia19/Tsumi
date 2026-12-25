@@ -248,6 +248,7 @@ enum ShellLifecycle {
       // Same for the Discord connection (rich presence).
       DiscordPresence.shared.appBecameActive()
       TsumiWidgetBridge.appBecameActive()
+      MediaListService.shared.checkIfStale()
       // Movie release alerts: the 6 hour loop does not run while suspended.
       MovieAlertsService.shared.checkIfStale()
       // Same for My Lists (TMDB data every hour, trackers every 15 minutes).

@@ -281,6 +281,16 @@ final class WatchTogetherClient {
     start(code: trimmed)
   }
 
+  /// The profile changed (another one, signed in or out): the lobby is joined again as the new one. The others kept
+  /// seeing the previous name and picture, and an identity cannot change on an open link.
+  func accountChanged() {
+    guard let code else { return }
+    let id = currentUser().map { W2GUser(viewer: $0).id } ?? w2gAnonymousId
+    guard id != selfUser.id else { return }
+    AppLog.info(.watchTogether, "The profile changed, joining the lobby again")
+    start(code: code)
+  }
+
   /// Join from a code, an invite link (tsumi://w2g/CODE) or any text containing a code.
   @discardableResult
   func join(link: String) -> Bool {
@@ -320,6 +330,7 @@ final class WatchTogetherClient {
     if isInLobby { AppLog.info(.watchTogether, "Leaving the lobby") }
     // v2.4: out of voice first (its `voice` goes out while the links are still open).
     voiceEngineStorage?.leave(playerOpen: isPlayerOpen())
+    voiceEngineStorage?.forgetMembers()
     advanceTask?.cancel()
     advanceTask = nil
     advance = nil
@@ -746,6 +757,8 @@ final class WatchTogetherClient {
     let kind: W2GAction = action == .sync ? W2GSync.inferAction(previousPaused: player.paused, nextPaused: paused) : action
     cancelCountdown()
     sampleLocalPlayback()
+    // The episode is played again: the next queued item does not start over it.
+    if !automatic, kind == .play || kind == .seek { cancelAdvance() }
     // v2.2: watching on our own, nothing is broadcast or snapped back.
     guard following else { return }
 

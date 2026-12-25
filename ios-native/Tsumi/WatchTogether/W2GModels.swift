@@ -194,7 +194,7 @@ struct W2GMessageGroup: Identifiable, Hashable {
   static func group(_ messages: [W2GChatMessage]) -> [W2GMessageGroup] {
     var groups: [W2GMessageGroup] = []
     for message in messages.suffix(50) {
-      if let last = groups.last, !last.isSystem, !message.isSystem, last.user.id == message.user.id {
+      if let last = groups.last, !last.isSystem, !message.isSystem, last.user.id == message.user.id, last.direction == message.direction {
         groups[groups.count - 1].messages.append(message.text)
       } else {
         groups.append(W2GMessageGroup(id: message.id, user: message.user, messages: [message.text], direction: message.direction, date: message.date))

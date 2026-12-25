@@ -591,6 +591,12 @@ final class HomeSectionsService {
     if query.dubOnly { anilist.idMal = dubbed }
 
     var result: MediaPage
+    /// "Show My Anime" with "Dubbed Audio": the titles that are both.
+    func dubbedOnly(_ ids: [Int]) -> [Int] {
+      guard query.dubOnly else { return ids }
+      let known = Set(dubbed)
+      return ids.filter { known.contains($0) }
+    }
     if (query.hideMyAnime || query.showMyAnime), let lists = ServiceListOverlay.lists {
       let statuses = Set(query.hideMyAnime ? query.hideStatus : query.showStatus)
       let matching = lists.items.filter { statuses.contains($0.status) }
@@ -599,14 +605,21 @@ final class HomeSectionsService {
         if query.hideMyAnime, !ids.isEmpty {
           if query.dubOnly { anilist.idMalNot = ids } else { anilist.idNot = ids }
         } else if query.showMyAnime, !ids.isEmpty {
-          if query.dubOnly { anilist.idMal = ids } else { anilist.id = ids }
+          if query.dubOnly {
+            anilist.idMal = dubbedOnly(ids)
+            // An empty list of ids is left out of the request, which would then find everything.
+            if anilist.idMal?.isEmpty ?? true { return (MediaPage.empty, sources) }
+          } else {
+            anilist.id = ids
+          }
         }
       } else {
         let ids = Array(Set(matching.compactMap { $0.malId }))
         if query.hideMyAnime, !ids.isEmpty {
           anilist.idMalNot = ids
         } else if query.showMyAnime, !ids.isEmpty {
-          anilist.idMal = ids
+          anilist.idMal = dubbedOnly(ids)
+          if anilist.idMal?.isEmpty ?? true { return (MediaPage.empty, sources) }
         }
       }
       sources.anime = anilist

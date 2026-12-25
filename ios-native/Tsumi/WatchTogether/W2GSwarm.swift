@@ -225,10 +225,11 @@ final class W2GSwarm {
     for (key, entry) in chunkBuffers where now - entry.startedAt > W2GSync.chunkTimeoutMs { dropChunks(key) }
   }
 
-  /// P2PT send(peer, string): uses any open link of that peer, chunked by 16000 UTF-16 units.
+  /// P2PT send(peer, string): uses the newest open link of that peer (after a
+  /// network change the older one stays "open" for a while but leads nowhere), chunked by 16000 UTF-16 units.
   @discardableResult
   func send(_ message: String, to peerId: String) -> Bool {
-    guard !isDestroyed, let link = openLinks[peerId]?.first(where: { $0.isOpen }) else { return false }
+    guard !isDestroyed, let link = openLinks[peerId]?.last(where: { $0.isOpen }) else { return false }
     let units = Array(message.utf16)
     // P2PT treats an incoming id equal to one it sent to us as the *reply* to that message and
     // does not emit it: never reuse an id this peer already used towards us.

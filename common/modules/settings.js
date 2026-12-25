@@ -217,6 +217,8 @@ export async function refreshMalToken (token) {
       })
     })
   }
+  // MyAnimeList is down or busy: the session is not over, the request is retried (limiter) or fails for this time.
+  if (response && !response.ok && (response.status === 429 || response.status >= 500)) throw response
   if (!refresh || refresh.length <= 0 || !response?.ok) {
     const expiredProfile = currentProfile ? malToken : profiles.value.find(profile => profile.token === token)
     if (expiredProfile && !expiredProfile.reauth) {

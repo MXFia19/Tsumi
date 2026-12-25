@@ -294,7 +294,9 @@ enum AnimeHelpers {
 
   /// Looks up the anime of a screenshot by URL.
   static func traceAnime(imageURL: URL) async throws -> [TraceMoeMatch] {
-    guard let encoded = imageURL.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+    // Everything but the unreserved characters: a '&' of the picture's own address would end the parameter.
+    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    guard let encoded = imageURL.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved),
           let url = URL(string: "https://api.trace.moe/search?cutBorders&url=\(encoded)") else { throw ServiceError.invalidResponse }
     let (data, _) = try await HTTP.data(url, timeout: 60)
     return try await resolveTrace(data)

@@ -272,7 +272,9 @@ struct ShellClampedNumberField: View {
   }
 
   private func commit() {
-    let parsed = Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) ?? value
+    // "nan" and "inf" are numbers for Swift, but not for a setting.
+    let typed = Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)).flatMap { $0.isFinite ? $0 : nil }
+    let parsed = typed ?? (value.isFinite ? value : range.lowerBound)
     var clamped = min(max(parsed, range.lowerBound), range.upperBound)
     if step > 0 {
       clamped = (clamped / step).rounded() * step

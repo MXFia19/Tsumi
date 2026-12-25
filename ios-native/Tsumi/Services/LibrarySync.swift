@@ -572,6 +572,8 @@ final class LibrarySync {
       try await applyChanges(tracker, known, state.buckets, anime: anime)
       // On disk before the answers it comes from: they would not be read again.
       await Self.flushLibrary()
+      // Disconnected meanwhile (`forget`).
+      guard Self.isConnected(tracker) else { throw LibrarySyncError(message: "\(tracker.name) was disconnected.") }
       if !user.isEmpty { state.user = user }
       state.at = LibraryLogic.now()
       saveState(tracker, state)
@@ -688,6 +690,16 @@ final class LibrarySync {
     let now = observe()
     wasOnline = now.online
     wasConnected = now.connected
+  }
+
+  /// The user disconnected a tracker: what it knew and the changes waiting for it belong to that account. Kept, they
+  /// would be applied to (and sent to) the next one when its name could not be read.
+  func forget(_ tracker: LibraryTracker) {
+    loadIfNeeded()
+    guard isLoaded else { return }
+    file.trackers[tracker.rawValue] = nil
+    savePending(tracker, [:])
+    report(tracker) { $0.at = nil }
   }
 
   /// Back to the foreground: the loop does not run while the app is suspended.

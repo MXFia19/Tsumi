@@ -21,6 +21,8 @@ final class BrowseSearchModel {
     var filters: BrowseSearchFilters
     var sectionTitle: String?
     var generation: Int
+    /// The rows of a list, and "Hide / Show My Anime", depend on the profile.
+    var account: String?
   }
 
   static let storageKey = "tsumi.browse.lastSearched"
@@ -59,7 +61,7 @@ final class BrowseSearchModel {
   }
 
   var runKey: RunKey {
-    RunKey(filters: filters, sectionTitle: sectionTitle, generation: generation)
+    RunKey(filters: filters, sectionTitle: sectionTitle, generation: generation, account: AccountStore.shared.current?.id)
   }
 
   /// The section title badge is only shown for user-list sections (SearchBar.svelte filteredBadges:

@@ -18,6 +18,8 @@ final class BrowseScheduleModel {
   struct RunKey: Equatable {
     var filters: BrowseSearchFilters
     var generation: Int
+    /// "Hide / Show My Anime" depend on the profile.
+    var account: String?
   }
 
   struct Day: Identifiable {
@@ -37,6 +39,7 @@ final class BrowseScheduleModel {
   private(set) var page = 0
   private var generation = 0
   @ObservationIgnored private var lastRunKey: RunKey? = nil
+  @ObservationIgnored private var loadedAt: Date? = nil
   @ObservationIgnored private var token = 0
 
   let context: BrowseFilterContext = {
@@ -50,7 +53,7 @@ final class BrowseScheduleModel {
   }
 
   var runKey: RunKey {
-    RunKey(filters: filters, generation: generation)
+    RunKey(filters: filters, generation: generation, account: AccountStore.shared.current?.id)
   }
 
   var badges: [BrowseFilterBadge] {
@@ -137,10 +140,16 @@ final class BrowseScheduleModel {
     await runIfNeeded()
   }
 
+  /// Loaded more than an hour ago, or on another day.
+  private var isStale: Bool {
+    guard phase == .loaded, let loadedAt else { return false }
+    return Date().timeIntervalSince(loadedAt) > 3600 || !Calendar.current.isDateInToday(loadedAt)
+  }
+
   func runIfNeeded() async {
     saveFilters()
     let key = requestRunKey
-    if key == lastRunKey { return }
+    if key == lastRunKey && !isStale { return }
     if lastRunKey != nil {
       try? await Task.sleep(nanoseconds: 500_000_000)
       if Task.isCancelled { return }
@@ -162,6 +171,7 @@ final class BrowseScheduleModel {
       entries = result.items
       page = 1
       hasNextPage = result.hasNextPage
+      loadedAt = Date()
       phase = .loaded
     } catch {
       AppLog.failure(.library, "Schedule screen failed", error, level: .warning)
@@ -207,6 +217,7 @@ struct ScheduleView: View {
   @State private var model = BrowseScheduleModel()
   @State private var showFilters = false
   @AppStorage(BrowseCardMode.storageKey) private var cardMode = BrowseCardMode.small.rawValue
+  @Environment(\.scenePhase) private var scenePhase
 
   private var style: BrowseCardStyle {
     cardMode == BrowseCardMode.full.rawValue ? .full : .small
@@ -235,6 +246,10 @@ struct ScheduleView: View {
     }
     .task(id: model.requestRunKey) {
       await model.runIfNeeded()
+    }
+    .onChange(of: scenePhase) { _, phase in
+      // The app came back after hours: the week may have changed.
+      if phase == .active { Task { await model.runIfNeeded() } }
     }
     .onChange(of: model.filters) { _, _ in
       // The local filters (title, excluded formats) do not restart the task: saved here.

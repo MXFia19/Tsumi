@@ -641,10 +641,15 @@ final class PlaybackSyncSession {
     guard !item.finished, item.time >= PlaybackPositionNote.minWriteTime, service.noteService(item.media) != nil else { return }
     let position = NotePosition(episode: item.episode.number, time: item.time, duration: item.duration > 0 ? item.duration : nil, device: PlaybackSyncService.deviceName, at: Date())
     guard PlaybackPositionNote.needsWrite(last: item.written, next: position) else { return }
+    let previous = item.written
     item.written = position
     item.writtenAt = Date()
-    AppLog.debug(.library, "Playback position of \(item.media.title.display()) episode \(item.episode.number) saved for the other devices")
-    await service.saveNotePosition(item.media, position)
+    if await service.saveNotePosition(item.media, position) {
+      AppLog.debug(.library, "Playback position of \(item.media.title.display()) episode \(item.episode.number) saved for the other devices")
+    } else if item.written == position {
+      // Not saved (connection lost...): the same position is sent again by the next write.
+      item.written = previous
+    }
   }
 
   private func queueScrobbles(_ item: Item, _ action: ScrobbleState, delay: TimeInterval) {

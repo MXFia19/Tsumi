@@ -307,6 +307,9 @@ final class DiscordPresence {
       if status == .disconnected || status == .disconnecting {
         self.connectRequestedAt = Date()
         sdk.connect()
+      } else if status == .ready {
+        // Still connected (only the token was renewed): no status change will come to say so.
+        self.statusChanged(.ready, error: nil)
       }
     }
   }
@@ -479,6 +482,7 @@ final class DiscordPresence {
       adultSince = nil
       return DiscordActivityBuilder.watching(playing, code: code, secondButton: settings.rpcSecondButton, partyId: partyId, now: now)
     }
+    adultSince = nil
     let since = browsingSince ?? now
     browsingSince = since
     let buttons = DiscordActivityBuilder.buttons(media: nil, code: code, secondButton: settings.rpcSecondButton)

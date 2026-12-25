@@ -270,6 +270,22 @@ enum DownloadHLS {
   private static let droppedTags = ["#EXT-X-BYTERANGE", "#EXT-X-PART", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT", "#EXT-X-SERVER-CONTROL", "#EXT-X-SKIP", "#EXT-X-SESSION-KEY"]
 
   /// Media playlist → files to download + local playlist. `prefix` names this playlist's files (v / a).
+  /// Files a saved playlist needs next to it: segments, keys, initialisation parts, other playlists.
+  static func localFiles(in playlist: String) -> [String] {
+    var files: [String] = []
+    for raw in playlist.split(whereSeparator: { $0.isNewline }) {
+      let line = raw.trimmingCharacters(in: .whitespaces)
+      if line.isEmpty { continue }
+      var name = line
+      if line.hasPrefix("#") {
+        guard let start = line.range(of: "URI=\""), let end = line.range(of: "\"", range: start.upperBound..<line.endIndex) else { continue }
+        name = String(line[start.upperBound..<end.lowerBound])
+      }
+      if !name.isEmpty, !name.contains(":") { files.append(name) }
+    }
+    return files
+  }
+
   static func planMedia(_ text: String, base: URL, prefix: String = "v") -> HLSPlan {
     var resources: [HLSResource] = []
     var output: [String] = []

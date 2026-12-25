@@ -156,7 +156,7 @@ final class TMDBService: @unchecked Sendable {
     var attempt = 0
     while true {
       attempt += 1
-      await limiter.acquire()
+      try await limiter.acquire()
       let (data, response) = try await HTTP.data(url, timeout: 30, allowErrorStatus: true)
       if response.statusCode == 429 && attempt < 4 {
         let retry = Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 10
@@ -829,7 +829,7 @@ final class TMDBService: @unchecked Sendable {
     var attempt = 0
     while true {
       attempt += 1
-      await tvMazeLimiter.acquire()
+      try await tvMazeLimiter.acquire()
       let (data, response) = try await HTTP.data(url, timeout: 20, allowErrorStatus: true)
       if response.statusCode == 429 && attempt < 4 {
         let retry = Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 10

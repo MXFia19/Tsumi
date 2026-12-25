@@ -55,7 +55,10 @@ struct LibraryView: View {
 
   /// Pull to refresh: the connected trackers, then the titles whose TMDB data is old.
   private func refresh() async {
-    guard filter.type != .anime else { return }
+    if filter.type == .anime {
+      await MediaListService.shared.refresh()
+      return
+    }
     await LibrarySync.shared.sync()
     await LibraryStore.shared.refreshLibrary()
   }

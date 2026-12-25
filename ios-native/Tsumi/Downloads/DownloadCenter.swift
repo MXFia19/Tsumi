@@ -300,9 +300,11 @@ final class DownloadCenter {
   /// packages only while no download runs (the package of a running HLS download is not referenced yet).
   private func sweepOrphans() {
     guard indexIntact else { return }
-    let ids = Set(items.map(\.id))
+    let protected = UserDefaults.standard.stringArray(forKey: Self.protectedKey) ?? []
+    let ids = Set(items.map(\.id)).union(protected)
     let assetPaths = Set(items.compactMap(\.assetPath))
-    let idle = assetTasks.isEmpty && !items.contains { $0.status.isRunning || $0.status == .queued || ($0.status == .paused && $0.kind == .hlsAsset) }
+    // Packages carry no download id: with entries lost, none can be told unused.
+    let idle = protected.isEmpty && assetTasks.isEmpty && !items.contains { $0.status.isRunning || $0.status == .queued || ($0.status == .paused && $0.kind == .hlsAsset) }
     Task.detached(priority: .utility) {
       DownloadStorage.removeOrphans(keeping: ids, assetPaths: assetPaths, packages: idle)
     }
@@ -329,12 +331,30 @@ final class DownloadCenter {
       list = try JSONDecoder().decode([DownloadLossyItem].self, from: Data(contentsOf: DownloadStorage.indexURL))
     } catch {
       AppLog.failure(.downloads, "Reading the list of downloads", error)
+      protectUnlisted()
       return
     }
     let loaded = list.compactMap { $0.value }
     if loaded.count < list.count { AppLog.warning(.downloads, "\(list.count - loaded.count) unreadable downloads in the list") }
     items = loaded.sorted { $0.createdAt < $1.createdAt }
     indexIntact = loaded.count == list.count
+    if !indexIntact { protectUnlisted() }
+  }
+
+  private static let protectedKey = "tsumi.downloads.protected"
+
+  /// The list lost entries: it is copied aside, and the folders no entry names any more are never swept. The next save
+  /// writes a clean but shorter list, which used to have their videos deleted at the following launch.
+  private func protectUnlisted() {
+    let index = DownloadStorage.indexURL
+    let copy = index.deletingLastPathComponent().appendingPathComponent("index-damaged.json")
+    try? FileManager.default.removeItem(at: copy)
+    try? FileManager.default.copyItem(at: index, to: copy)
+    let listed = Set(items.map(\.id))
+    let folders = ((try? FileManager.default.contentsOfDirectory(atPath: DownloadStorage.root.path)) ?? []).filter { !listed.contains($0) }
+    let known = UserDefaults.standard.stringArray(forKey: Self.protectedKey) ?? []
+    UserDefaults.standard.set(Array(Set(known + folders)), forKey: Self.protectedKey)
+    AppLog.warning(.downloads, "The list of downloads was damaged: a copy is kept, and so are the files it no longer names")
   }
 
   private func save(now: Bool = false) {
@@ -1490,10 +1510,25 @@ final class DownloadCenter {
 
   private func isComplete(_ id: String) -> Bool {
     if let parts = parts(id) { return parts.missing().isEmpty }
+    // The saved playlists name every file of the episode. After a relaunch `segmentURLs` only knows the transfers iOS still
+    // had: without this, an episode with missing parts was marked as completed.
+    if let needed = playlistFiles(id) {
+      return needed.allSatisfy { DownloadStorage.fileURL(id: id, file: $0) != nil }
+    }
     guard let urls = segmentURLs[id], !urls.isEmpty else {
       return item(id)?.segmentsDone != nil && item(id)?.segmentsDone == item(id)?.segmentsTotal
     }
     return urls.keys.allSatisfy { DownloadStorage.fileURL(id: id, file: $0) != nil }
+  }
+
+  /// Files named by index.m3u8 and the playlists it points to, nil when there is none.
+  private func playlistFiles(_ id: String) -> [String]? {
+    func read(_ file: String) -> [String]? {
+      guard let url = DownloadStorage.fileURL(id: id, file: file), let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+      return DownloadHLS.localFiles(in: text)
+    }
+    guard let index = read("index.m3u8"), !index.isEmpty else { return nil }
+    return index + index.filter { $0.hasSuffix(".m3u8") }.flatMap { read($0) ?? [] }
   }
 
   private func finishFiles(_ id: String) {
@@ -1677,6 +1712,11 @@ final class DownloadCenter {
       url = item.mediaFile.flatMap { DownloadStorage.fileURL(id: item.id, file: $0) }
     case .hlsAsset:
       url = item.assetPath.map { DownloadStorage.homeURL($0) }
+      // Deleted from the iPhone's storage settings: same as a missing file.
+      if let package = url, !FileManager.default.fileExists(atPath: package.path) {
+        AppLog.warning(.downloads, "\(item.id): its HLS package is gone from the device")
+        url = nil
+      }
     case .hlsFiles:
       if let port = await DownloadLocalServer.shared.ensureRunning() {
         url = DownloadLocalServer.url(port: port, id: item.id, file: item.mediaFile ?? "index.m3u8")

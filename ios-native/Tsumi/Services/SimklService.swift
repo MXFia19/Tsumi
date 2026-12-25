@@ -223,6 +223,7 @@ final class SimklService {
     token = nil
     userName = ""
     TsumiKeychain.remove(Self.keychainAccount)
+    LibrarySync.shared.forget(.simkl)
     if isAvailable { state = .disconnected }
     if let old {
       let fields = [("token", old.refresh), ("client_id", clientId)]

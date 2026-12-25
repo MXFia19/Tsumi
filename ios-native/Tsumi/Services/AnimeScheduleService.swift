@@ -824,7 +824,7 @@ final class AnimeScheduleService: @unchecked Sendable {
       var variables = AniListVariables()
       variables.sort = nil
       variables.id = fresh.compactMap { $0.id }
-      _ = try? await AniListService.shared.searchAllIDs(variables)
+      let isAnswered = (try? await AniListService.shared.searchAllIDs(variables)) != nil
       // MyAnimeList lists hold MAL ids: the related media must be loaded to know theirs (isFollowing).
       if setting == "following", ServiceListOverlay.lists?.service == .myanimelist {
         let relationIds = Set(fresh.compactMap { $0.id }.flatMap { id in
@@ -840,6 +840,8 @@ final class AnimeScheduleService: @unchecked Sendable {
       for scheduled in fresh {
         guard let id = scheduled.id else { continue }
         let media = await AniListService.shared.requestMedia(id: id)
+        // AniList did not answer: not marked as announced, so the next check notifies it.
+        if media == nil && !isAnswered { continue }
         let notify = ReleaseNotifyStore.shared.last(feed) > 0 && (setting == "all" || isFollowing(media))
         if notify, let media, media.format != .music {
           let airingDate = scheduled.nodes.first?.airingAt ?? Date()
@@ -890,11 +892,12 @@ final class AnimeScheduleService: @unchecked Sendable {
     var variables = AniListVariables()
     variables.sort = nil
     variables.id = Array(Set(delayed.compactMap { $0.entry.anime?.id }))
-    _ = try? await AniListService.shared.searchAllIDs(variables)
+    let isAnswered = (try? await AniListService.shared.searchAllIDs(variables)) != nil
     let settings = AppSettings.shared.values
     for item in delayed {
       guard let id = item.entry.anime?.id else { continue }
       let media = await AniListService.shared.requestMedia(id: id)
+      if media == nil && !isAnswered { continue }
       let status = media?.listEntry?.status
       let notify = ReleaseNotifyStore.shared.last(.dub) > 0 && ((status == nil && ServiceSettingsExtras.releasesNotifyNotOnList) || (status.map { settings.releasesNotify.contains($0) } ?? false))
       if notify, let media, media.format != .music {

@@ -202,6 +202,8 @@ final class W2GTrackerConnection {
     } else if reconnecting {
       reconnectTask?.cancel()
       retries = 0
+      // A socket still trying to connect would stay open for nothing.
+      teardownSocket()
       openSocket()
     }
   }

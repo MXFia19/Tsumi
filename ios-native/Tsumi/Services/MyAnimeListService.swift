@@ -87,7 +87,12 @@ final class MyAnimeListService: @unchecked Sendable {
   /// nil when the profile needs to re-authenticate or the request failed.
   func request(path: String, method: String = "GET", query: [URLQueryItem] = [], form: [String: String] = [:], profile: AccountProfile? = nil, explicitToken: String? = nil, retried: Bool = false) async throws -> Any? {
     guard ServiceNetworkMonitor.shared.isOnline else { throw ServiceError.offline }
-    var target = profile ?? AccountStore.shared.current
+    // The stored copy of `profile`: its tokens may have been renewed since the caller read it, and the old refresh token
+    // only works once.
+    var target = profile.map { given in
+      let snapshot = AccountStore.shared.snapshot
+      return ([snapshot.current].compactMap { $0 } + snapshot.others).first { $0.id == given.id } ?? given
+    } ?? AccountStore.shared.current
     let token: String
     if let explicitToken {
       token = explicitToken
@@ -119,7 +124,7 @@ final class MyAnimeListService: @unchecked Sendable {
     var attempt = 0
     while true {
       attempt += 1
-      await limiter.acquire(urgent: method != "GET")
+      try await limiter.acquire(urgent: method != "GET")
       let (data, response) = try await HTTP.data(url, method: method, headers: headers, body: body, timeout: 60, allowErrorStatus: true)
       if response.statusCode == 429 || response.statusCode == 500 {
         if attempt >= 4 {
@@ -137,6 +142,10 @@ final class MyAnimeListService: @unchecked Sendable {
       if response.statusCode == 404 { return json }
       let errorCode = (json as? [String: Any])?.string("error")
       if (errorCode == "invalid_token" || response.statusCode == 401), explicitToken == nil, !retried, let account = target {
+        // Renewed by another request while this one ran: the new token is used, not the old refresh token again.
+        if AccountStore.shared.current?.id == account.id, let current = AccountStore.shared.current, current.token != account.token {
+          return try await request(path: path, method: method, query: query, form: form, profile: current, retried: true)
+        }
         if canRetryRefresh(account.token), let refreshed = await refreshToken(account) {
           return try await request(path: path, method: method, query: query, form: form, profile: refreshed, retried: true)
         }

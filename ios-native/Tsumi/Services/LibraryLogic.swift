@@ -633,7 +633,11 @@ enum LibraryLogic {
     }
     let age = now - infoAt
     if let next = entry.next, next.date <= today, age > hour { return true }
-    if entry.type == .movie { return entry.next != nil && age > 24 * hour }
+    // Also a movie announced without a date: its date, poster and duration come later.
+    if entry.type == .movie {
+      let isAwaited = entry.next != nil || entry.media.seasonYear == nil || entry.media.status == MediaStatus.notYetReleased.rawValue
+      return isAwaited && age > 24 * hour
+    }
     let delay: Double = entry.ended == true ? 30 * 24 : 12
     return age > delay * hour
   }

@@ -373,6 +373,7 @@ final class TraktService {
     userName = ""
     playbackCache = nil
     TsumiKeychain.remove(Self.keychainAccount)
+    LibrarySync.shared.forget(.trakt)
     if isAvailable { state = .disconnected }
     if let old {
       let body: [String: Any] = ["token": old.access, "client_id": clientId]
@@ -420,6 +421,8 @@ final class TraktService {
         "grant_type": "refresh_token"
       ]
       guard let result = try? await self.postAuth("/oauth/token", body) else { return false }
+      // A disconnect (or a new sign-in) while the request ran wins.
+      guard self.token?.refresh == current.refresh else { return false }
       let status = result.1.statusCode
       if (200..<300).contains(status), let json = ServiceJSON.object(result.0) {
         return self.saveToken(json, user: current.user)

@@ -72,8 +72,8 @@ class AnimeSchedule {
         if (!manifest.changed) return
         debug('Manifest changes detected, updating feeds that have changed.')
         const feedTypes = [
-          { key: 'subbed', route: 'sub', title: 'Subbed Releases' },
-          { key: 'dubbed', route: 'dub', title: 'Dubbed Releases' },
+          { key: 'subbed', route: 'sub', title: 'Anime - Recent Subs' },
+          { key: 'dubbed', route: 'dub', title: 'Anime - Recent Dubs' },
           { key: 'hentai', route: 'hentai', title: 'Hentai Releases' }
         ]
         for (const feed of feedTypes.filter(feed => feed.key !== 'hentai')) {
@@ -283,6 +283,7 @@ class AnimeSchedule {
   async feedChanged (type, schedule = false, updateStore = true, manifest = null) {
     const feed = `${type.toLowerCase()}${!schedule ? '-episode-feed' : '-schedule'}`
     let content
+    let isFallback = false
     try {
       content = await this.getFeed(`${feed}`)
     } catch (error) {
@@ -290,14 +291,16 @@ class AnimeSchedule {
       if (cachedEntry) {
         debug(`Failed to request RSS schedule for ${feed}, this is likely due to an outage... falling back to cached data.`)
         content = cachedEntry
+        isFallback = true
       } else throw error
     }
     const res = !schedule && updateStore ? await this[`${type.toLowerCase()}AiredLists`].value : null
     if (!res || JSON.stringify(content) !== JSON.stringify(res)) {
       if (!schedule && updateStore) this[`${type.toLowerCase()}AiredLists`].value = content
       cache.cacheEntry(caches.RSS, `${feed}`, { mappings: true }, content, Date.now() + 315_000)
-      if (manifest?.currentManifest) {
-        const feedKey = type === 'sub' ? 'subbed' : type === 'dub' ? 'dubbed' : 'hentai'
+      // The cached copy is not the version the manifest announces: the next check asks for it again.
+      if (manifest?.currentManifest && !isFallback) {
+        const feedKey = type.toLowerCase() === 'sub' ? 'subbed' : type.toLowerCase() === 'dub' ? 'dubbed' : 'hentai'
         const dataKey = schedule ? 'schedule' : 'episodes'
         this._lastUpdatedLock = this._lastUpdatedLock.then(async () => {
           const previousManifest = (await this.lastUpdated.value) || {}
@@ -329,7 +332,7 @@ class AnimeSchedule {
     debug(`Getting media for schedule feed (${type}) page ${page} perPage ${perPage}`)
     const currentTime = Math.floor(Date.now() / 1000)
     let res = (await this[`${type.toLowerCase()}AiredLists`].value) || []
-    const section = settings.value.homeSections.find(s => s[0] === `${type}${type === 'Hentai' ? '' : 'bed'} Releases`)
+    const section = settings.value.homeSections.find(s => s[0] === (type === 'Hentai' ? 'Hentai Releases' : `Anime - Recent ${type}s`))
     if (section && section[2].length > 0) res = res.filter(episode => section[2].includes(episode.format) && (section[2].includes('TV_SHORT') || !episode.duration || (episode.duration >= 12)))
     const filteredRes = await Promise.all(res.map(async episode => !settings.value.preferDubs || ((await cache.requestMedia(episode.id))?.status === 'FINISHED' && !['CURRENT', 'REPEATING']?.includes((await cache.requestMedia(episode.id))?.mediaListEntry?.status)) || !(await malDubs.isDubMedia(episode)) || !(await cache.requestMedia(episode.id)) || (type === 'Dub' ? !(await isSubbedProgress(await cache.requestMedia(episode.id))) : (await isSubbedProgress(await cache.requestMedia(episode.id))))))
     res = res.filter((_, index) => filteredRes[index])

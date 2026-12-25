@@ -305,11 +305,15 @@ final class BrowseImageCache: @unchecked Sendable {
   static let shared = BrowseImageCache()
 
   private let cache = NSCache<NSURL, UIImage>()
-  private let failures = ServiceLocked<Set<URL>>(Set<URL>())
+  /// Pictures that failed, and until when they are not asked for again (a busy server gets a second chance).
+  private let failures = ServiceLocked<[URL: Date]>([:])
 
   private init() {
     cache.countLimit = 500
-    cache.totalCostLimit = 160 * 1024 * 1024
+    cache.totalCostLimit = 200 * 1024 * 1024
+    NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.cache.removeAllObjects()
+    }
   }
 
   func cached(_ url: URL) -> UIImage? {
@@ -319,22 +323,25 @@ final class BrowseImageCache: @unchecked Sendable {
   /// Downloads and decodes an image; nil when the URL fails (404, not an image...).
   func load(_ url: URL) async -> UIImage? {
     if let image = cached(url) { return image }
-    if failures.get().contains(url) { return nil }
+    if let until = failures.get()[url], until > Date() { return nil }
     var request = URLRequest(url: url)
     request.timeoutInterval = 25
     do {
       let (data, response) = try await URLSession.shared.data(for: request)
       if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
         AppLog.debug(.network, "Picture \(url.absoluteString): HTTP \(http.statusCode)")
-        failures.update { $0.insert(url) }
+        let isFinal = [400, 401, 403, 404, 410, 451].contains(http.statusCode)
+        failures.update { $0[url] = isFinal ? Date.distantFuture : Date().addingTimeInterval(60) }
         return nil
       }
       guard let image = UIImage(data: data) else {
-        failures.update { $0.insert(url) }
+        failures.update { $0[url] = Date.distantFuture }
         return nil
       }
       let prepared = image.preparingForDisplay() ?? image
-      cache.setObject(prepared, forKey: url as NSURL, cost: data.count)
+      // What the picture takes in memory once decoded, not the size of its file (about 20 times smaller).
+      let cost = prepared.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
+      cache.setObject(prepared, forKey: url as NSURL, cost: cost)
       return prepared
     } catch {
       AppLog.failure(.network, "Picture \(url.absoluteString)", error, level: .debug)

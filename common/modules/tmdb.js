@@ -519,10 +519,10 @@ class TMDBClient {
         tmdbId = media.idTmdb || (typeof media.id === 'string' ? media.id.replace('tmdb-', '') : media.id)
         isMovie = media.format === 'MOVIE' || media.mediaType === 'movie' || media.media_type === 'movie'
       } else {
-        const tmdbInfo = this.anilistToTmdb[media.id] || this.anilistToTmdb[media.idMal]
+        const tmdbInfo = this.anilistToTmdb[media.id] // by AniList id only: a MyAnimeList id is another anime there
         if (!tmdbInfo) return
         tmdbId = tmdbInfo.id
-        isMovie = tmdbInfo.type === 'MOVIE'
+        isMovie = (tmdbInfo.kind || tmdbInfo.type.toLowerCase()) === 'movie'
 
         if (!tmdbId && tmdbInfo.tvdb_id) {
           const findRes = await this.handleRequest(`/find/${tmdbInfo.tvdb_id}`, { external_source: 'tvdb_id' }).catch(() => null)

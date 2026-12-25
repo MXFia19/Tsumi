@@ -77,12 +77,16 @@ actor ServiceRateLimiter {
   }
 
   /// Waits until a request may be sent. `urgent`: a request the user waits for (a list change): it goes before the
-  /// waiting background requests and may use the reserve. A status change used to wait in line behind dozens of
+  /// waiting background requests and may use the reserve. Throws when the task is cancelled: a request nobody waits for
+  /// any more must neither spin until the pause ends nor use up a slot.
+  ///
+  /// About `urgent`: A status change used to wait in line behind dozens of
   /// queries, a minute or more once AniList's quota (30 a minute when degraded) was used up.
-  func acquire(urgent: Bool = false) async {
+  func acquire(urgent: Bool = false) async throws {
     if urgent { urgentWaiting += 1 }
     defer { if urgent { urgentWaiting -= 1 } }
     while true {
+      try Task.checkCancellation()
       let now = Date()
       if now.timeIntervalSince(windowStart) >= interval {
         tokens = capacity
@@ -106,7 +110,7 @@ actor ServiceRateLimiter {
         return
       }
       let nanos = UInt64(max(wait, 0.01) * 1_000_000_000)
-      try? await Task.sleep(nanoseconds: nanos)
+      try await Task.sleep(nanoseconds: nanos)
     }
   }
 

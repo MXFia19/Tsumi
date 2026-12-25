@@ -177,6 +177,8 @@ final class MediaListService {
   /// Incremented by every local list change after a save / delete: a list download that started before it may
   /// predate it and must not overwrite it (see `refresh`).
   @ObservationIgnored private var saveCounter = 0
+  /// Last answer (or failure) of a list download.
+  @ObservationIgnored private var lastRefresh = Date.distantPast
 
   private init() {}
 
@@ -205,6 +207,13 @@ final class MediaListService {
         await refresh()
       }
     }
+  }
+
+  /// Back to the foreground: the 15 minute loop does not run while the app is suspended, and an episode may have been
+  /// counted on another device meanwhile.
+  func checkIfStale() {
+    guard started, !isLoading, Date().timeIntervalSince(lastRefresh) > 5 * 60 else { return }
+    Task { await refresh() }
   }
 
   /// Called after a login / profile switch / logout.
@@ -236,8 +245,17 @@ final class MediaListService {
       if lists != nil { apply(nil) }
       return
     }
+    // Without a valid session AniList answers with public data, whose media carry no list entry: the list would look
+    // empty and replace the saved one. The one on the device stays until the profile logs in again.
+    if account.isAniList, !SessionToken.isAniListTokenUsable(account.token) {
+      AppLog.warning(.library, "The AniList session has expired: the saved lists are kept as they are")
+      return
+    }
     isLoading = true
-    defer { isLoading = false }
+    defer {
+      isLoading = false
+      lastRefresh = Date()
+    }
     // A list downloaded while an entry was saved may predate that save: it is downloaded again (up to twice)
     // instead of putting the old progress back.
     for _ in 0..<3 {
@@ -250,6 +268,8 @@ final class MediaListService {
           items = try await MyAnimeListService.shared.userLists(sort: "list_updated_at")
         }
         guard AccountStore.shared.current?.id == account.id else { return }
+        // The session expired during this very request (see above).
+        if account.isAniList, !SessionToken.isAniListTokenUsable(account.token) { return }
         if saveCounter != saves { continue }
         let fresh = UserLists(service: account.viewer.service, userId: account.viewer.id, items: Self.sort(items, by: "UPDATED_TIME_DESC"), fetchedAt: Date())
         AppLog.info(.library, "\(account.viewer.service.rawValue) lists loaded: \(items.count) titles")
@@ -467,7 +487,24 @@ final class MediaListService {
     let maxEpisode = AnimeHelpers.maxEpisode(cached)
     let mediaEpisode = maxEpisode > 0 ? maxEpisode : singleEpisode
     guard videoEpisode > 0, mediaEpisode > 0, videoEpisode <= mediaEpisode else { return true }
-    let existing = entry(for: cached)
+    var existing = entry(for: cached)
+    // The entry may have moved on another device since the list was loaded: the service's own copy decides, so its
+    // progress is never lowered. Unreadable: the local copy, as before.
+    if !account.isAniList || SessionToken.isAniListTokenUsable(account.token) {
+      do {
+        let local = existing
+        existing = try await remoteEntry(cached, profile: account).map {
+          ListEntry(status: $0.status, progress: $0.progress, score: local?.score, repeatCount: $0.repeatCount, updatedAt: local?.updatedAt)
+        }
+        if existing?.progress != local?.progress || existing?.status != local?.status {
+          AppLog.info(.library, "\(cached.title.display()) changed on another device: episode \(existing?.progress ?? 0) there, \(local?.progress ?? 0) here")
+          Task { await refresh() }
+        }
+      } catch {
+        AppLog.failure(.library, "Reading the entry of \(cached.id) before its update", error, level: .warning)
+      }
+    }
+    guard AccountStore.shared.current?.id == account.id else { return false }
     let baseStatus: ListStatus = existing?.status == .repeating ? .repeating : .current
     if let progress = existing?.progress {
       if progress > videoEpisode { return true }
@@ -536,7 +573,9 @@ final class MediaListService {
     AppLog.info(.library, "Saving \(media.title.display()) on \(account.viewer.service.rawValue): \(input.status.rawValue), episode \(input.progress)")
     do {
       if account.isAniList {
-        let saved = try await AniListService.shared.saveEntry(input)
+        let saved = try await AniListService.shared.saveEntry(input, token: account.token)
+        // Another profile was chosen meanwhile: saved for the right one, but not to show in this one's list.
+        guard AccountStore.shared.current?.id == account.id else { return true }
         MediaStore.shared.setListEntry(media.id, entry: saved.listEntry) { extras in
           extras.listEntryId = saved.id ?? extras.listEntryId
           extras.startedAt = saved.startedAt
@@ -546,8 +585,9 @@ final class MediaListService {
       } else {
         guard let malId = media.malId else { return false }
         let previous = entry(for: media)
-        let ok = try await MyAnimeListService.shared.saveEntry(malId: malId, input: input)
+        let ok = try await MyAnimeListService.shared.saveEntry(malId: malId, input: input, profile: account)
         guard ok else { return false }
+        guard AccountStore.shared.current?.id == account.id else { return true }
         // Fields left out of the request kept their stored values.
         let score = input.scoreRaw.map { Double($0) } ?? previous?.score
         let repeatCount = input.repeatCount ?? previous?.repeatCount
@@ -727,7 +767,7 @@ final class MediaListService {
       variables.perPage = perPage
       variables.idMal = paginated
       let result = try await AniListService.shared.searchIDs(variables)
-      let order = Dictionary(uniqueKeysWithValues: paginated.enumerated().map { ($0.element, $0.offset) })
+      let order = Dictionary(paginated.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
       let sorted = result.items.sorted { (order[$0.malId ?? -1] ?? Int.max) < (order[$1.malId ?? -1] ?? Int.max) }
       return MediaPage(items: sorted, hasNextPage: ids.count > end)
     }

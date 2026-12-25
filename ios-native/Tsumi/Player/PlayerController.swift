@@ -144,7 +144,11 @@ final class PlayerController {
   @ObservationIgnored private var legibleGroup: AVMediaSelectionGroup?
   @ObservationIgnored private var legibleOptions: [AVMediaSelectionOption] = []
   @ObservationIgnored private var didStart = false
-  @ObservationIgnored private var isClosed = false
+  @ObservationIgnored private(set) var isClosed = false
+  /// Time iOS leaves the app to load the next episode while it is locked or in the background.
+  @ObservationIgnored private var nextEpisodeTask = UIBackgroundTaskIdentifier.invalid
+  /// Subtitle track inside the stream the user picked: its place changes from one server to the next.
+  @ObservationIgnored private var pickedEmbeddedSubtitle: PlayerTrackOption?
   @ObservationIgnored private var isMinimized = false
   @ObservationIgnored private var wantsMinimizeOnPiPStart = false
   @ObservationIgnored private var pipStarting = false
@@ -170,7 +174,7 @@ final class PlayerController {
   @ObservationIgnored private var lastProgressSave = Date.distantPast
   @ObservationIgnored private var lastSyncedState: (paused: Bool, time: Double)?
   @ObservationIgnored private var suppressSyncUntil = Date.distantPast
-  @ObservationIgnored private var pendingRemoteState: (paused: Bool, time: Double)?
+  @ObservationIgnored private var pendingRemoteState: (paused: Bool, time: Double, at: Date)?
   @ObservationIgnored private var autoplayHandledByRemote = false
   @ObservationIgnored private var userChoseSubtitle = false
   @ObservationIgnored private var autoSkippedChapterStart: Double?
@@ -507,7 +511,7 @@ final class PlayerController {
     lastVideoFrame = nil
     nowPlaying.clear()
     pip.detach()
-    UIApplication.shared.isIdleTimerDisabled = false
+    ScreenAwake.set(.player, false)
     PlayerAudioSession.deactivate()
   }
 
@@ -553,6 +557,7 @@ final class PlayerController {
     subtitleChoice = .off
     activeSubtitleCues = []
     userChoseSubtitle = false
+    pickedEmbeddedSubtitle = nil
     // Subtitle offset remembered for this show (the same release usually needs the same offset).
     subtitleDelay = PlayerPreferences.subtitleOffset(for: newSession.media.id)
     upNext = nil
@@ -881,10 +886,11 @@ final class PlayerController {
     }
     if let remote = pendingRemoteState {
       pendingRemoteState = nil
-      applyRemoteState(paused: remote.paused, time: remote.time)
-    } else {
-      onSyncReady?()
+      // The others went on while this device loaded.
+      let elapsed = remote.paused ? 0 : max(Date().timeIntervalSince(remote.at), 0)
+      applyRemoteState(paused: remote.paused, time: remote.time + elapsed)
     }
+    onSyncReady?()
     updateNowPlayingPlayback()
   }
 
@@ -1006,7 +1012,7 @@ final class PlayerController {
     AppLog.info(.player, "End of the episode (\(logPosition))")
     logStreamQuality()
     if duration.isFinite && duration > 0 { currentTime = duration }
-    checkCompletion()
+    checkCompletion(atEnd: true)
     saveProgress(force: true)
     currentSkippable = nil
     upNext = nil
@@ -1020,10 +1026,31 @@ final class PlayerController {
     }
     let watchingTogether = isWatchTogetherActive?() ?? false
     if autoplaysNextEpisode && !watchingTogether && hasNext {
+      beginNextEpisodeTask()
       Task { [weak self] in
         await self?.playNext()
+        // Until the new stream plays: from there the audio keeps the app running.
+        for _ in 0..<40 {
+          guard let self, !self.isClosed, self.phase != .ready || !self.isPlaying else { break }
+          try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        self?.endNextEpisodeTask()
       }
     }
+  }
+
+  private func beginNextEpisodeTask() {
+    endNextEpisodeTask()
+    nextEpisodeTask = UIApplication.shared.beginBackgroundTask(withName: "Next episode") { [weak self] in
+      MainActor.assumeIsolated { self?.endNextEpisodeTask() }
+    }
+  }
+
+  private func endNextEpisodeTask() {
+    guard nextEpisodeTask != .invalid else { return }
+    let task = nextEpisodeTask
+    nextEpisodeTask = .invalid
+    UIApplication.shared.endBackgroundTask(task)
   }
 
   private func updateDuration(_ value: CMTime, generation: Int) {
@@ -1070,7 +1097,7 @@ final class PlayerController {
         slept = false
         fillerPrompt = nil
       }
-      UIApplication.shared.isIdleTimerDisabled = playing
+      ScreenAwake.set(.player, playing)
       emitLocalState()
       updateNowPlayingPlayback()
     }
@@ -1462,7 +1489,20 @@ final class PlayerController {
     selectPreferredAudio()
     refreshSelectedAudio()
     AppLog.info(.player, "Tracks: audio [\(audioTracks.map { $0.languageTag ?? $0.name }.joined(separator: ", "))], subtitles [\(embeddedSubtitleTracks.map { $0.languageTag ?? $0.name }.joined(separator: ", "))]")
-    if userChoseSubtitle {
+    if userChoseSubtitle, let picked = pickedEmbeddedSubtitle {
+      // The same track in this server's list, by name and language (not by its place).
+      let tracks = embeddedSubtitleTracks
+      let match = tracks.first { $0.name == picked.name && $0.languageTag == picked.languageTag }
+        ?? tracks.first { $0.name.caseInsensitiveCompare(picked.name) == .orderedSame }
+        ?? tracks.first { $0.languageTag != nil && PlayerLanguage.primary($0.languageTag ?? "") == PlayerLanguage.primary(picked.languageTag ?? "") }
+      if let match {
+        applySubtitleChoice(.embedded(match.id))
+      } else {
+        userChoseSubtitle = false
+        applySubtitlePreference()
+        userChoseSubtitle = true
+      }
+    } else if userChoseSubtitle {
       applySubtitleChoice(subtitleChoice)
     } else {
       applySubtitlePreference()
@@ -1538,6 +1578,11 @@ final class PlayerController {
   func selectSubtitle(_ choice: PlayerSubtitleChoice) {
     applySubtitleChoice(choice)
     userChoseSubtitle = true
+    if case .embedded(let index) = subtitleChoice {
+      pickedEmbeddedSubtitle = embeddedSubtitleTracks.first { $0.id == index }
+    } else {
+      pickedEmbeddedSubtitle = nil
+    }
     AppLog.info(.player, "Subtitles picked: \(subtitleName(for: subtitleChoice) ?? "off")")
     PlayerPreferences.setLastSubtitle(subtitleName(for: subtitleChoice) ?? "OFF", for: session.media.id)
   }
@@ -1739,7 +1784,8 @@ final class PlayerController {
       return
     }
     let cues = track.activeCues(at: displayTime + subtitleDelay)
-    if cues.map(\.id) != activeSubtitleCues.map(\.id) {
+    // The lines themselves: ids are numbers in their file, the same in two languages of one release.
+    if cues != activeSubtitleCues {
       activeSubtitleCues = cues
     }
   }
@@ -1819,6 +1865,8 @@ final class PlayerController {
           // over the next episode's loading).
           upNextDoneGeneration = episodeGeneration
           upNext = nil
+          // Only the credits were left: the episode counts as watched, like when the skip goes to its end.
+          checkCompletion(atEnd: true)
           Task { [weak self] in
             await self?.playNext()
           }
@@ -1939,6 +1987,7 @@ final class PlayerController {
   func playUpNext() {
     upNextDoneGeneration = episodeGeneration
     upNext = nil
+    checkCompletion(atEnd: true)
     Task { [weak self] in
       await self?.playNext()
     }
@@ -1952,13 +2001,16 @@ final class PlayerController {
 
   // MARK: - Progress and completion
 
-  /// checkCompletion / checkCompletionByTime.
-  private func checkCompletion() {
+  /// checkCompletion / checkCompletionByTime. `atEnd`: the episode is over (its end, or its credits skipped), whatever
+  /// the threshold says.
+  private func checkCompletion(atEnd: Bool = false) {
     let settings = AppSettings.shared.values
     guard !completed, settings.playerAutocomplete else { return }
     let threshold = Double(settings.playerAutocompleteThreshold) / 100
-    let total = safeDuration
-    guard total > 0, currentTime > 0, currentTime >= total * threshold else { return }
+    if !atEnd {
+      // The real duration only: a stream that does not tell it would count as watched at its first second.
+      guard duration.isFinite, duration > 0, currentTime > 0, currentTime >= duration * threshold else { return }
+    }
     let media = session.media
     let episodeAired = (media.nextAiring?.episode ?? 0) >= session.episode.number
     // The episode count of a TMDB show can be unknown: its list (LibraryStore) does not need it.
@@ -1973,8 +2025,9 @@ final class PlayerController {
     if !force {
       guard phase == .ready, !isBuffering, !seekInFlight, currentTime > 0.5 else { return }
     }
-    let total = safeDuration
-    guard total > 0, currentTime.isFinite else { return }
+    // Without a known duration the position would be saved as 100 % of the episode.
+    let total = duration
+    guard total.isFinite, total > 0, currentTime.isFinite else { return }
     lastProgressSave = Date()
     onProgress?(PlayerProgressSnapshot(media: session.media, episode: session.episode, currentTime: currentTime, duration: total))
   }
@@ -2129,7 +2182,7 @@ final class PlayerController {
     // The lobby sets the position: no local "Start Over" offer.
     resumeChoice = nil
     guard phase == .ready else {
-      pendingRemoteState = (paused: paused, time: time)
+      pendingRemoteState = (paused: paused, time: time, at: Date())
       return
     }
     fillerPrompt = nil
@@ -2447,7 +2500,13 @@ final class PlayerController {
 
   /// "External Player" (VLC / Infuse). Stream headers can't be forwarded.
   func openInExternalPlayer(_ app: PlayerExternalApp) {
-    guard let server = session.currentServer, let url = app.url(for: server.url) else { return }
+    guard let server = session.currentServer else { return }
+    // A downloaded episode is inside Tsumi's own folder, which no other app can read.
+    if server.url.isFileURL || server.url.host == "127.0.0.1" {
+      showNotice("External Player", "A downloaded episode can only be played in Tsumi.", isError: true)
+      return
+    }
+    guard let url = app.url(for: server.url) else { return }
     AppLog.info(.player, "Opening in \(app.name)")
     pause()
     Task { [weak self] in

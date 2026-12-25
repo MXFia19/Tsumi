@@ -80,7 +80,13 @@ export default class SectionsManager {
             const statusFilter = search.hideMyAnime ? search.hideStatus : search.showStatus
             const userAnimeIds = Array.from(new Set(Helper.isAniAuth() ? targetLists.filter(({ status }) => statusFilter.includes(status)).flatMap(list => list.entries.map(({ media }) => hasHideSubs ? media.idMal : media.id)) : targetLists.filter(({ node }) => statusFilter.includes(Helper.statusMap(node.my_list_status.status))).map(({ node }) => node.id))).filter(Boolean)
             if (search.hideMyAnime) animeFilter = userAnimeIds?.length ? (Helper.isAniAuth() ? { [hasHideSubs ? 'idMal_not' : 'id_not']: userAnimeIds.filter(Boolean) } : { idMal_not: userAnimeIds }) : {}
-            else if (search.showMyAnime) animeFilter = userAnimeIds?.length ? { id: userAnimeIds.filter(Boolean) } : {}
+            else if (search.showMyAnime) {
+              // MyAnimeList ids, or the ids compared with the dubbed titles: both are idMal.
+              const ids = hideSubs.idMal ? userAnimeIds.filter(id => hideSubs.idMal.includes(id)) : userAnimeIds
+              // An empty list of ids would not filter anything.
+              if (!ids.length) return { data: { Page: { pageInfo: { hasNextPage: false }, media: [] } } }
+              animeFilter = { [Helper.isAniAuth() && !hasHideSubs ? 'id' : 'idMal']: ids }
+            }
             return searchAnime({ page, perPage, ...hideSubs, ...animeFilter, ...SectionsManager.sanitiseObject(search) })
           })
         }

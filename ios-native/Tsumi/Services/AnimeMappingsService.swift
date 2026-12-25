@@ -445,7 +445,7 @@ final class AnimeMappingsService: @unchecked Sendable {
         var attempt = 0
         while true {
           attempt += 1
-          await self.aniZipLimiter.acquire()
+          try await self.aniZipLimiter.acquire()
           let (data, response) = try await HTTP.data(url, timeout: 30, allowErrorStatus: true)
           if (response.statusCode == 429 || response.statusCode == 500) && attempt < 4 {
             let retry = Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 10
@@ -500,7 +500,7 @@ final class AnimeMappingsService: @unchecked Sendable {
       var pages = 0
       while let url = next, pages < Self.kitsuMaxPages {
         pages += 1
-        await episodesLimiter.acquire()
+        try await episodesLimiter.acquire()
         let json = try await HTTP.jsonObject(from: url) as? [String: Any]
         episodes += Self.kitsuPage(json)
         next = URL.lenient(json?.dict("links")?.string("next"))
@@ -595,12 +595,14 @@ final class AnimeMappingsService: @unchecked Sendable {
       var attempt = 0
       retrying: while true {
         attempt += 1
-        await episodesLimiter.acquire()
+        try await episodesLimiter.acquire()
         let data: Data
         let response: HTTPURLResponse
         do {
           (data, response) = try await HTTP.data(url, timeout: timeout, allowErrorStatus: true)
         } catch {
+          // The page was left, or the connection is lost: that says nothing about the server.
+          if Task.isCancelled || AppLog.isCancellation(error) || !ServiceNetworkMonitor.shared.isOnline { throw error }
           AppLog.failure(.library, "Jikan server \(mirror.rawValue) does not answer", error, level: .warning)
           jikanMirrorDown.update { $0[mirror.rawValue] = Date() }
           lastError = error

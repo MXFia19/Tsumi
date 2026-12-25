@@ -418,7 +418,8 @@ export default class DownloadManager {
         break
       case 'resume':
       case 'retry':
-        if (item.status === 'completed' || this.running.has(id)) break
+        // A paused run still closing its files: queued now, it starts again once that run is over (pump at its end).
+        if (item.status === 'completed' || (this.running.has(id) && !this.running.get(id).controller.signal.aborted)) break
         item.status = 'queued'
         item.error = null
         item.attempts = 0

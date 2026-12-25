@@ -157,15 +157,17 @@ class Episodes {
 
   async requestEpisodes (jikan, id, episode, root) {
     const page = Math.ceil(episode / 100)
-    const cachedEntry = cache.cachedEntry(caches.EPISODES, `${id}:${page}:${root}`, status.value === 'offline')
+    // Kitsu and MyAnimeList ids overlap, and their answers have different shapes.
+    const cacheKey = `${jikan ? 'jikan' : 'kitsu'}:${id}:${page}:${root}`
+    const cachedEntry = cache.cachedEntry(caches.EPISODES, cacheKey, status.value === 'offline')
     if (cachedEntry) return cachedEntry
     else if (status.value === 'offline') return
     const api = jikan ? 'jikan' : 'kitsu'
-    if (!this.available(api)) return cache.cachedEntry(caches.EPISODES, `${id}:${page}:${root}`, true) || null
-    if (this.concurrentRequests.has(`${id}:${page}:${root}`)) return this.concurrentRequests.get(`${id}:${page}:${root}`)
+    if (!this.available(api)) return cache.cachedEntry(caches.EPISODES, cacheKey, true) || null
+    if (this.concurrentRequests.has(cacheKey)) return this.concurrentRequests.get(cacheKey)
     const requestPromise = this.limiter.wrap(async () => {
       await this.rateLimitPromise
-      if (!this.available(api)) return cache.cachedEntry(caches.EPISODES, `${id}:${page}:${root}`, true) || null
+      if (!this.available(api)) return cache.cachedEntry(caches.EPISODES, cacheKey, true) || null
       debug(`Fetching Episode ${episode} for ${id} with Page ${page}`)
       const targets = jikan
         ? JIKAN_MIRRORS.map(mirror => ({ name: mirror.name, url: `${mirror.base}/anime/${id}${!root ? `/episodes?page=${page}` : ''}`, normalize: mirror.normalize }))
@@ -187,7 +189,7 @@ class Episodes {
           debug(`${target.name} is unreachable, skipping it for 10 minutes`, e)
         }
       }
-      if (!res) return cache.cachedEntry(caches.EPISODES, `${id}:${page}:${root}`, true) || null
+      if (!res) return cache.cachedEntry(caches.EPISODES, cacheKey, true) || null
       if (res.status === 429) {
         throw res
       }
@@ -209,15 +211,15 @@ class Episodes {
           this.checkError(res, `${jikan ? 'jikan' : 'kitsu'}`)
         }
       }
-      return cache.cacheEntry(caches.EPISODES, `${id}:${page}:${root}`, {}, json, expiresIn(partial ? TTL.kitsuPartialEpisodes : TTL.jikanEpisodes))
+      return cache.cacheEntry(caches.EPISODES, cacheKey, {}, json, expiresIn(partial ? TTL.kitsuPartialEpisodes : TTL.jikanEpisodes))
     })().catch((error) => {
       // Episode titles / filler flags are optional: fall back to stale data (or nothing) instead of failing the list.
       debug('Episode request failed, returning cached episode data if available', error)
-      return cache.cachedEntry(caches.EPISODES, `${id}:${page}:${root}`, true) || null
+      return cache.cachedEntry(caches.EPISODES, cacheKey, true) || null
     }).finally(() => {
-      this.concurrentRequests.delete(`${id}:${page}:${root}`)
+      this.concurrentRequests.delete(cacheKey)
     })
-    this.concurrentRequests.set(`${id}:${page}:${root}`, requestPromise)
+    this.concurrentRequests.set(cacheKey, requestPromise)
     return requestPromise
   }
 

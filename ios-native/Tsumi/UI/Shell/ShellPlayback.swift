@@ -281,6 +281,8 @@ enum ShellPlayback {
         )
       } catch {
         if PlaybackResolver.isCancellation(error) { throw error }
+        // The player was closed while the episode loaded: nothing may open by itself.
+        guard let controller, !controller.isClosed else { throw CancellationError() }
         ShellPlayback.playWithExtensionFlow(current, episode: ref)
         throw PlayerEpisodeHandedOff()
       }
@@ -333,6 +335,8 @@ enum ShellPlayback {
     }
     controller.onClose = { [weak controller] in
       sync.closed()
+      // The countdown to the next queued item is only shown (and cancelled) in the player.
+      WatchTogetherClient.shared.cancelAdvance()
       ShellPlayback.cleanUpDownloads()
       if let closed = controller?.session.media {
         ShellState.shared.lastWatched = MediaStore.shared.media(closed.id) ?? closed

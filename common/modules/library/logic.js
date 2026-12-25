@@ -340,7 +340,8 @@ export function needsInfo (entry, now, today) {
   if (!entry.infoAt) return entry.type === 'tv' || !entry.media?.coverImage?.extraLarge || !entry.media?.duration
   const age = now - entry.infoAt
   if (entry.next && entry.next.date <= today && age > 60 * 60 * 1000) return true
-  if (entry.type === 'movie') return !!entry.next && age > 24 * 60 * 60 * 1000
+  // Also a movie announced without a date: its date, poster and duration come later.
+  if (entry.type === 'movie') return (!!entry.next || !entry.media?.seasonYear || entry.media?.status === 'NOT_YET_RELEASED') && age > 24 * 60 * 60 * 1000
   return age > (entry.ended ? 30 * 24 : 12) * 60 * 60 * 1000
 }
 

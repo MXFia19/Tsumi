@@ -514,6 +514,12 @@ final class W2GVoiceEngine {
     mixes[userId] = nil
   }
 
+  /// The lobby was left: the next one starts without the mixes ("Mute for me", volume) its screen no longer shows.
+  func forgetMembers() {
+    failures = [:]
+    mixes = [:]
+  }
+
   private static func signalPayload(id: String, type: String, sdp: String) -> W2GJSON {
     .dict([("id", .text(id)), ("sdp", .dict([("type", .text(type)), ("sdp", .text(sdp))]))])
   }

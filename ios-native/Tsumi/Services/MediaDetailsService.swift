@@ -108,6 +108,8 @@ final class MediaDetailsService: @unchecked Sendable {
       result.listEntry = MediaStore.shared.media(result.id)?.listEntry
       return result
     }
+    // The list may have changed (an episode counted, the list editor) while the related titles loaded.
+    if let stored = MediaStore.shared.media(result.id) { result.listEntry = stored.listEntry }
     return MediaStore.shared.ingest([result]).first ?? result
   }
 

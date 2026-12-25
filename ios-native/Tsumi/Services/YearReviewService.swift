@@ -174,7 +174,8 @@ enum YearReviewAPI {
   static func request(_ query: String, variables: [String: Any], token: String, progress: YearReviewProgress, report: YearReviewProgressHandler?) async throws -> [String: Any] {
     let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
     var headers = ["Content-Type": "application/json", "Accept": "application/json"]
-    if !token.isEmpty { headers["Authorization"] = "Bearer " + token }
+    // An expired session is not sent: AniList refuses the whole request, public lists can be read without it.
+    if !token.isEmpty, SessionToken.isAniListTokenUsable(token) { headers["Authorization"] = "Bearer " + token }
     var failures = 0
     for _ in 0..<10 {
       try Task.checkCancellation()
@@ -204,6 +205,11 @@ enum YearReviewAPI {
         continue
       }
       let json = ServiceJSON.object(data)
+      if headers["Authorization"] != nil, SessionToken.isAniListAuthError(status: response.statusCode, json: json) {
+        SessionToken.markExpired(token: token)
+        headers.removeValue(forKey: "Authorization")
+        continue
+      }
       guard (200..<300).contains(response.statusCode), let json, json["data"] is [String: Any] else {
         if let message = AniListService.outageMessage(status: response.statusCode, data: data, json: json) {
           throw ServiceError.api(message)

@@ -332,6 +332,7 @@ final class MDBListService {
     userName = ""
     lastError = nil
     TsumiKeychain.remove(Self.keychainAccount)
+    LibrarySync.shared.forget(.mdblist)
     state = .disconnected
     if let old, old.kind == .oauth, let refresh = old.refresh, isSignInAvailable {
       let fields = [("token", refresh), ("client_id", clientId)]

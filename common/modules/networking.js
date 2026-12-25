@@ -135,13 +135,16 @@ function newOutageChecker ({ key, ping, detect, offlineEvent, onlineEvent, retry
               async function checkLoop () {
                 if (stop) return
                 const result = await ping(status.value === offlineEvent ? 500 : 2000)
-                if (result && status.value === offlineEvent) {
-                  status.value = 'online'
-                  window.dispatchEvent(new CustomEvent(onlineEvent))
+                if (result) {
+                  // Another outage may have replaced the status meanwhile: this one is over all the same.
+                  if (status.value === offlineEvent) {
+                    status.value = 'online'
+                    window.dispatchEvent(new CustomEvent(onlineEvent))
+                  }
                   debug(`Detected that the ${key} connection restored!`)
                   stop = true
                   monitor = null
-                } else if (!result) {
+                } else {
                   debug(`${key} still offline...`)
                 }
                 if (!stop) {
