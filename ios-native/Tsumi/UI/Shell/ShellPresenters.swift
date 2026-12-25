@@ -6,7 +6,7 @@ import SwiftUI
 // by whichever layer is currently the top one (see ShellLayers). The in-app miniplayer (Miniplayer.svelte)
 // floats over the root view, or over the details sheet when one is open.
 
-/// Playback dialogs (default extension loading, extension results, server selector) on one layer.
+/// Playback dialogs (default extension loading, extension results, server selector) and the download sheet on one layer.
 /// Binds `PlaybackRequestCoordinator.presentation` (a sheet on the top layer only); closing the sheet stops
 /// the running resolution (`sheetDidDismiss`).
 @MainActor
@@ -27,6 +27,18 @@ struct ShellPlaybackDialogHost: ViewModifier {
       onDismiss: { PlaybackRequestCoordinator.shared.sheetDidDismiss() },
       content: { presentation in
         PlaybackRequestSheetView(presentation: presentation)
+      }
+    )
+    .sheet(
+      item: Binding<DownloadOptionsRequest?>(
+        get: { ShellLayers.top == layer ? DownloadOptionsPresenter.shared.request : nil },
+        set: { value in
+          if ShellLayers.top == layer { DownloadOptionsPresenter.shared.request = value }
+        }
+      ),
+      content: { request in
+        DownloadOptionsView(request: request)
+          .id(request.id)
       }
     )
   }

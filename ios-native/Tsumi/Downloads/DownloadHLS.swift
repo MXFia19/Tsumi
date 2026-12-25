@@ -173,26 +173,34 @@ enum DownloadHLS {
   /// else the first.
   static func pickAudio(_ master: HLSMaster, for variant: HLSVariant, remembered: PlayerAudioMemory?, preferred: String) -> HLSRendition? {
     guard !variant.audioGroup.isEmpty else { return nil }
-    let group = master.renditions.filter { $0.type == "AUDIO" && $0.groupId == variant.audioGroup && $0.uri != nil }
+    let group = audioTracks(master, for: variant).filter { $0.uri != nil }
+    if let index = preferredAudio(group, remembered: remembered, preferred: preferred) { return group[index] }
+    return group.first(where: { $0.isDefault }) ?? group.first
+  }
+
+  /// Audio renditions listed for a variant. One without URI is the sound inside the video itself.
+  static func audioTracks(_ master: HLSMaster, for variant: HLSVariant) -> [HLSRendition] {
+    guard !variant.audioGroup.isEmpty else { return [] }
+    return master.renditions.filter { $0.type == "AUDIO" && $0.groupId == variant.audioGroup }
+  }
+
+  /// Index of the rendition the player would pick, nil when nothing matches.
+  static func preferredAudio(_ renditions: [HLSRendition], remembered: PlayerAudioMemory?, preferred: String) -> Int? {
     // Same name and language tag as AVFoundation gives the player (NAME / LANGUAGE of the EXT-X-MEDIA line).
-    let tracks = group.enumerated().map { index, rendition in
+    let tracks = renditions.enumerated().map { index, rendition in
       PlayerTrackOption(
         id: index,
         name: rendition.name.trimmingCharacters(in: .whitespacesAndNewlines),
         languageTag: PlayerLanguage.normalizedTag(rendition.language)
       )
     }
-    if let index = PlayerLanguage.preferredAudioTrack(tracks, remembered: remembered, preferred: preferred),
-       group.indices.contains(index) {
-      return group[index]
-    }
-    return group.first(where: { $0.isDefault }) ?? group.first
+    return PlayerLanguage.preferredAudioTrack(tracks, remembered: remembered, preferred: preferred)
+      .flatMap { renditions.indices.contains($0) ? $0 : nil }
   }
 
   /// The variant's audio group lists several renditions (only then is there an audio choice to make).
   static func hasAudioChoice(_ master: HLSMaster, for variant: HLSVariant) -> Bool {
-    guard !variant.audioGroup.isEmpty else { return false }
-    return master.renditions.filter { $0.type == "AUDIO" && $0.groupId == variant.audioGroup }.count > 1
+    audioTracks(master, for: variant).count > 1
   }
 
   /// Why an EXT-X-KEY can't be saved (nil for none / AES-128 with a plain key).

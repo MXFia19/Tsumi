@@ -207,6 +207,13 @@ struct DownloadPendingRow: View {
         }
         .font(.caption)
         .foregroundStyle(item.status == .failed ? BrowsePalette.danger : Color.secondary)
+        if item.status == .failed || item.status == .paused {
+          Button("Choose Another Source") {
+            DownloadOptionsPresenter.shared.change(item)
+          }
+          .font(.caption.weight(.semibold))
+          .buttonStyle(.borderless)
+        }
       }
       Spacer(minLength: 0)
       actionButton
@@ -328,7 +335,7 @@ struct DownloadEpisodeButton: View {
     let item = DownloadCenter.shared.item(media: media, episode: episode)
     Button {
       guard let item else {
-        DownloadCenter.shared.download(media: media, episodes: [(ref: episode, title: title)])
+        DownloadOptionsPresenter.shared.download(media: media, episodes: [(ref: episode, title: title)])
         return
       }
       switch item.status {
@@ -406,7 +413,7 @@ struct DownloadNextMenu: View {
     if !isShow && released > 0 && media.status != .notYetReleased {
       if released == 1 {
         Button {
-          DownloadCenter.shared.download(media: media, episodes: [(ref: EpisodeRef(number: 1, season: nil, localEpisode: nil), title: nil)])
+          DownloadOptionsPresenter.shared.download(media: media, episodes: [(ref: EpisodeRef(number: 1, season: nil, localEpisode: nil), title: nil)])
         } label: {
           icon
         }
@@ -449,7 +456,7 @@ struct DownloadNextMenu: View {
     let last = min(first + count - 1, released)
     guard first <= last else { return }
     let episodes = (first...last).map { (ref: EpisodeRef(number: $0, season: nil, localEpisode: nil), title: String?.none) }
-    DownloadCenter.shared.download(media: media, episodes: episodes)
+    DownloadOptionsPresenter.shared.download(media: media, episodes: episodes)
   }
 }
 
@@ -488,9 +495,14 @@ struct DownloadSettingsSection: View {
     _ = AppSettings.shared.values
     let center = DownloadCenter.shared
     return Section {
+      ShellSettingToggle(
+        title: "Ask Before Downloading",
+        description: "Choose the source, the quality and the audio track of each download. When off, your default extension and the settings below are used.",
+        isOn: ShellBind.value(\.downloadAsk)
+      )
       ShellSettingPicker(
         title: "Download Quality",
-        description: "Quality picked when the source offers several (HLS streams). Sources with a single quality are downloaded as they are.",
+        description: "Quality picked at first when the source offers several (HLS streams). Sources with a single quality are downloaded as they are.",
         options: DownloadQuality.options.map { ShellOption($0.value, $0.label) },
         selection: ShellBind.value(\.downloadQuality)
       )

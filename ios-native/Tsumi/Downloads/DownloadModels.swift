@@ -37,6 +37,22 @@ struct DownloadSource: Codable, Hashable {
   var serverTitle: String?
 }
 
+/// Choices of the download sheet (DownloadOptionsView). nil fields keep the automatic pick.
+struct DownloadOptions: Codable, Hashable {
+  /// Server to use, nil when the source has a single one.
+  var serverTitle: String?
+  var allowsOtherServers: Bool = false
+  /// Height of the HLS quality, "highest" or "lowest".
+  var quality: String?
+  var audioName: String?
+  var audioLanguage: String?
+
+  var audio: PlayerAudioMemory? {
+    guard audioName != nil || audioLanguage != nil else { return nil }
+    return PlayerAudioMemory(name: audioName ?? "", language: PlayerLanguage.normalizedTag(audioLanguage))
+  }
+}
+
 /// Stream already resolved by the player, used only when a fresh resolution fails shortly after.
 struct DownloadSeed: Codable, Hashable {
   var url: URL
@@ -57,6 +73,7 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   var kind: DownloadKind?
   var source: DownloadSource?
   var seed: DownloadSeed?
+  var options: DownloadOptions?
   var attempts: Int = 0
   var bytes: Int64 = 0
   var totalBytes: Int64 = 0
@@ -90,12 +107,12 @@ struct DownloadItem: Codable, Identifiable, Hashable {
   }
 
   enum CodingKeys: String, CodingKey {
-    case id, media, episode, episodeTitle, createdAt, status, error, kind, source, seed, attempts, bytes, totalBytes, progress
+    case id, media, episode, episodeTitle, createdAt, status, error, kind, source, seed, options, attempts, bytes, totalBytes, progress
     case quality, mediaFile, assetPath, subtitleFile, coverFile, sizeOnDisk, completedAt, hlsSignature, segmentsTotal, segmentsDone
     case preferFiles, hasResumeData, partedSize, partSize, preferWholeFile
   }
 
-  init(id: String, media: Media, episode: EpisodeRef, episodeTitle: String?, source: DownloadSource?, seed: DownloadSeed?) {
+  init(id: String, media: Media, episode: EpisodeRef, episodeTitle: String?, source: DownloadSource?, seed: DownloadSeed?, options: DownloadOptions? = nil) {
     self.id = id
     self.media = media
     self.episode = episode
@@ -104,6 +121,7 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     self.status = .queued
     self.source = source
     self.seed = seed
+    self.options = options
   }
 
   /// Tolerant like the settings: a field that can't be read keeps its default.
@@ -119,6 +137,7 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     kind = try? container.decodeIfPresent(DownloadKind.self, forKey: .kind)
     source = try? container.decodeIfPresent(DownloadSource.self, forKey: .source)
     seed = try? container.decodeIfPresent(DownloadSeed.self, forKey: .seed)
+    options = try? container.decodeIfPresent(DownloadOptions.self, forKey: .options)
     attempts = (try? container.decodeIfPresent(Int.self, forKey: .attempts)) ?? 0
     bytes = (try? container.decodeIfPresent(Int64.self, forKey: .bytes)) ?? 0
     totalBytes = (try? container.decodeIfPresent(Int64.self, forKey: .totalBytes)) ?? 0

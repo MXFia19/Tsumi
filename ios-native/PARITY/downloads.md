@@ -31,6 +31,7 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 | Subtitles saved | every subtitle of the stream, the preferred language plays | the stream subtitle (French first, like the iOS parser) | done (iOS keeps one) |
 | Cover + metadata.json next to the media | MGR | `saveExtras`, `writeMetadata` | done |
 | Excluded from backup | n.a. (user folder) | Downloads folder + .movpkg `isExcludedFromBackup` | done |
+| Choice of the source, quality and audio track before downloading | n.a. | `DownloadOptionsView` (extension, result, server, HLS quality, audio rendition; `downloadAsk` setting) | iOS only |
 | Queue, simultaneous downloads, auto-retry with a fresh link | MGR `pump`, `AUTO_RETRIES` | `pump`, `autoRetries` | done |
 | Pause / resume / cancel / retry / delete | PAGE | `DownloadsView` | done |
 | Downloads continue after a restart | resumed on launch | background sessions reattached on launch (`handleEventsForBackgroundURLSession`) | done |

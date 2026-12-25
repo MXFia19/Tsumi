@@ -116,6 +116,7 @@ enum ShellLayers {
     case .playerSheet: depth = 2
     }
     if PlaybackRequestCoordinator.shared.presentation != nil { depth += 1 }
+    if DownloadOptionsPresenter.shared.request != nil { depth += 1 }
     return depth
   }
 
@@ -130,6 +131,7 @@ enum ShellLayers {
     _ = router.showNotifications
     _ = router.showProfiles
     _ = PlaybackRequestCoordinator.shared.presentation
+    _ = DownloadOptionsPresenter.shared.request
   }
 }
 

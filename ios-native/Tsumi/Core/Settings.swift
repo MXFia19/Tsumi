@@ -94,6 +94,7 @@ struct SettingsValues: Codable, Equatable {
   // Downloads (Settings > App > Downloads; the desktop app also has a download folder)
   var downloadQuality = "highest"    // highest | 1080 | 720 | 480 | 360 | lowest (HLS variant)
   var downloadMaxConcurrent = 2      // simultaneous downloads (1-5)
+  var downloadAsk = true             // download sheet: source, quality, audio
 
   // Extensions (managed by the extension manager)
   var defaultExtension: String?
@@ -115,7 +116,7 @@ struct SettingsValues: Codable, Equatable {
     case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
     case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows, homeForYouRows
     case queryComplexity, defaultExtension, starredExtension
-    case downloadQuality, downloadMaxConcurrent
+    case downloadQuality, downloadMaxConcurrent, downloadAsk
   }
 
   /// releasesNotify value of the Svelte app for "Not on List".
@@ -139,7 +140,7 @@ struct SettingsValues: Codable, Equatable {
       .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
       .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows, .homeForYouRows,
       .queryComplexity, .defaultExtension, .starredExtension,
-      .downloadQuality, .downloadMaxConcurrent
+      .downloadQuality, .downloadMaxConcurrent, .downloadAsk
     ]
     return keys.map { $0.stringValue }
   }
@@ -239,6 +240,7 @@ extension SettingsValues {
       downloadQuality = quality
     }
     if let concurrent = container.svcLossyInt(.downloadMaxConcurrent) { downloadMaxConcurrent = min(max(concurrent, 1), 5) }
+    downloadAsk = container.svcLossyBool(.downloadAsk) ?? downloadAsk
 
     defaultExtension = container.settingsValue(String.self, .defaultExtension)
     starredExtension = container.settingsValue(String.self, .starredExtension)

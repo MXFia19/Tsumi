@@ -306,8 +306,9 @@ final class DownloadCenter {
   // MARK: - Adding
 
   /// Queues episodes of one title. `source` keeps the extension / search result to use; `seed` is the stream the
-  /// player already resolved (fallback only).
-  func download(media: Media, episodes: [(ref: EpisodeRef, title: String?)], source: DownloadSource? = nil, seed: DownloadSeed? = nil) {
+  /// player already resolved (fallback only). `options` are the choices of the download sheet: a failed or paused
+  /// download starts over with them (what it saved can be another file).
+  func download(media: Media, episodes: [(ref: EpisodeRef, title: String?)], source: DownloadSource? = nil, seed: DownloadSeed? = nil, options: DownloadOptions? = nil) {
     // Downloads are listed, resumed and re-resolved by their AniList / TMDB title: not offered for a Sora module
     // result played as it is (its player has no "Download Episode").
     guard !media.isSoraResult else { return }
@@ -319,6 +320,7 @@ final class DownloadCenter {
     var added = 0
     for episode in episodes {
       let id = DownloadNaming.id(mediaKey: media.id, episode: episode.ref)
+      if options != nil, let existing = item(id), existing.status == .failed || existing.status == .paused { remove(id) }
       if let existing = item(id) {
         if existing.status == .paused, assetTasks[id] != nil {
           // A suspended HLS download goes on where it stopped (a new task would orphan its partial package).
@@ -335,13 +337,16 @@ final class DownloadCenter {
         }
         continue
       }
-      items.append(DownloadItem(id: id, media: media, episode: episode.ref, episodeTitle: episode.title, source: source, seed: seed))
+      items.append(DownloadItem(id: id, media: media, episode: episode.ref, episodeTitle: episode.title, source: source, seed: seed, options: options))
       added += 1
     }
     save()
     let title = AniListService.shared.title(media)
     if added > 0 {
       AppLog.info(.downloads, "\(added) queued: \(media.id), episodes \(episodes.prefix(20).map { String($0.ref.number) }.joined(separator: ", ")), from \(source?.extensionKey ?? "the default extension")")
+      if let options {
+        AppLog.info(.downloads, "Chosen: server \(options.serverTitle ?? "the only one")\(options.allowsOtherServers ? " or another" : ""), quality \(options.quality ?? "the only one"), audio \(options.audio.map { "\($0.name) \($0.language ?? "")" } ?? "the only one")")
+      }
       let detail = episodes.count == 1 ? "\(title) - Episode \(episodes[0].ref.number)" : title
       ServiceMessages.shared.post(.success, added == 1 ? "Download queued" : "\(added) downloads queued", detail)
     } else {
@@ -366,7 +371,7 @@ final class DownloadCenter {
       serverTitle: server?.title
     )
     let seed = server.map { DownloadSeed(url: $0.url, headers: $0.headers, subtitleURL: session.subtitleURL, serverTitle: $0.title, date: Date()) }
-    download(media: session.media, episodes: [(ref: session.episode, title: session.episodeTitle)], source: recipe, seed: seed)
+    DownloadOptionsPresenter.shared.download(media: session.media, episodes: [(ref: session.episode, title: session.episodeTitle)], source: recipe, seed: seed)
   }
 
   // MARK: - Actions
@@ -576,7 +581,7 @@ final class DownloadCenter {
     pump()
   }
 
-  private static func message(_ error: Error) -> String {
+  static func message(_ error: Error) -> String {
     if let failure = error as? DownloadFailure { return failure.message }
     if let http = error as? HTTPError, case .status(let code, _) = http { return DownloadNaming.httpMessage(code) }
     if let urlError = error as? URLError {
@@ -680,6 +685,16 @@ final class DownloadCenter {
     /// `size` is known only when the server supports Range requests.
     case file(size: Int64?, fileExtension: String)
     case hls(text: String, url: URL)
+  }
+
+  /// Qualities and audio tracks of a server (download sheet).
+  func inspect(url: URL, headers: [String: String]) async throws -> DownloadStreamInfo {
+    switch try await classify(ResolvedStream(url: url, headers: headers, subtitleURL: nil, source: nil)) {
+    case .file(let size, _):
+      return DownloadStreamInfo(size: size, master: nil)
+    case .hls(let text, let url):
+      return DownloadStreamInfo(size: nil, master: DownloadHLS.isMaster(text) ? DownloadHLS.parseMaster(text, base: url) : nil)
+    }
   }
 
   /// What the URL serves, read from the first bytes only (a direct file is never loaded in memory).
@@ -836,7 +851,9 @@ final class DownloadCenter {
   }
 
   private func startHLS(_ id: String, stream: ResolvedStream, text: String, url: URL, isCurrent: () -> Bool) async throws {
-    let quality = AppSettings.shared.values.downloadQuality
+    let options = item(id)?.options
+    let quality = options?.quality ?? AppSettings.shared.values.downloadQuality
+    let rememberedAudio = options?.audio ?? PlayerPreferences.lastAudio(for: item(id)?.media.id ?? "")
     var mediaText = text
     var mediaURL = url
     var master: HLSMaster?
@@ -852,9 +869,16 @@ final class DownloadCenter {
       audio = DownloadHLS.pickAudio(
         parsed,
         for: chosen,
-        remembered: PlayerPreferences.lastAudio(for: item(id)?.media.id ?? ""),
+        remembered: rememberedAudio,
         preferred: AppSettings.shared.values.audioLanguage
       )
+      if let wanted = options?.audio {
+        let tracks = DownloadHLS.audioTracks(parsed, for: chosen)
+        if let index = DownloadHLS.preferredAudio(tracks, remembered: wanted, preferred: ""), tracks[index].uri == nil {
+          // The chosen track is the sound inside the video itself: no separate playlist.
+          audio = nil
+        }
+      }
       guard case .hls(let variantText, let variantURL) = try await playlist(chosen.uri, headers: stream.headers) else { return }
       if DownloadHLS.isMaster(variantText) { throw DownloadFailure("Nested HLS master playlists are not supported.", final: true) }
       mediaText = variantText
@@ -878,7 +902,7 @@ final class DownloadCenter {
       let asset = Self.downloadAsset(master != nil ? url : mediaURL, headers: stream.headers)
       var selection: AVMediaSelection?
       if let parsedMaster = master, let chosenVariant = variant, DownloadHLS.hasAudioChoice(parsedMaster, for: chosenVariant) {
-        selection = await Self.audioSelection(asset, mediaKey: item(id)?.media.id ?? "")
+        selection = await Self.audioSelection(asset, remembered: rememberedAudio)
         guard isCurrent() else { throw DownloadSuperseded() }
       }
       try startAsset(id, asset: asset, audioSelection: selection, variant: variant, duration: videoPlan.duration)
@@ -903,8 +927,7 @@ final class DownloadCenter {
   /// language) unless told otherwise: this asks for the one the player would pick (the track remembered for the
   /// show, then the preferred audio language, then Japanese), so the offline episode has the audio the user wants.
   /// nil keeps the default: one rendition, nothing matches, or the playlist could not be read within 15 s.
-  private static func audioSelection(_ asset: AVURLAsset, mediaKey: String) async -> AVMediaSelection? {
-    let remembered = PlayerPreferences.lastAudio(for: mediaKey)
+  private static func audioSelection(_ asset: AVURLAsset, remembered: PlayerAudioMemory?) async -> AVMediaSelection? {
     let preferred = AppSettings.shared.values.audioLanguage
     // The group is first read with a time limit (cancelling the load ends it), then again from the loaded asset.
     let loading = Task { (try? await asset.loadMediaSelectionGroup(for: .audible)) != nil }
@@ -1443,6 +1466,16 @@ final class DownloadCenter {
   }
 }
 
+/// What a server offers (DownloadCenter.inspect).
+struct DownloadStreamInfo {
+  /// Direct file whose size is known.
+  var size: Int64?
+  /// HLS stream with several qualities or audio tracks.
+  var master: HLSMaster?
+
+  var variants: [HLSVariant] { master?.variants ?? [] }
+}
+
 /// Fresh stream for a download (DefaultLoadingModal steps), from the remembered search result when there is one.
 @MainActor
 enum DownloadResolver {
@@ -1454,6 +1487,9 @@ enum DownloadResolver {
     let ext = enabled.first(where: { $0.key == item.source?.extensionKey })
       ?? enabled.first(where: { $0.key == defaultKey })
       ?? manager.enabledExtensionsStarredFirst().first
+    if item.options != nil, let source = item.source, ext?.key != source.extensionKey {
+      throw DownloadFailure("\(source.extensionName ?? source.extensionKey), the extension you chose, is off or removed. Enable it, or choose another source.", final: true)
+    }
     guard let ext else {
       throw DownloadFailure("No extension enabled to find this episode. Add or enable one in Settings > Extensions.", final: true)
     }
@@ -1477,15 +1513,24 @@ enum DownloadResolver {
       }
     }
     let stream = found.stream
-    let index = stream.rememberedIndex(item.source?.serverTitle)
-      ?? stream.rememberedIndex(StreamSessionMemory.preferredServerTitle)
-      ?? 0
+    let wanted = item.options?.serverTitle
+    let onlyWanted = wanted != nil && item.options?.allowsOtherServers == false
+    let index: Int
+    if let wanted, let match = stream.similarIndex(wanted) {
+      index = match
+    } else if let wanted, onlyWanted {
+      throw DownloadFailure("The server you chose (\(wanted)) is not available for this episode. Choose another source.", final: true)
+    } else {
+      index = stream.rememberedIndex(item.source?.serverTitle)
+        ?? stream.rememberedIndex(StreamSessionMemory.preferredServerTitle)
+        ?? 0
+    }
     let chosen = min(max(index, 0), stream.servers.count - 1)
     let server = stream.servers[chosen]
     AppLog.info(.downloads, "\(item.id): link found on \(ext.key), server \(chosen + 1) of \(stream.servers.count) (\(server.title))")
     // The other servers, in the extension's order, for a dead first one (resolve.js orderServerIndexes).
     let alternatives = stream.servers.indices
-      .filter { $0 != chosen }
+      .filter { $0 != chosen && !onlyWanted }
       .map { DownloadCenter.ResolvedStream.Server(url: stream.servers[$0].url, headers: stream.servers[$0].headers, title: stream.servers[$0].title) }
     return DownloadCenter.ResolvedStream(
       url: server.url,

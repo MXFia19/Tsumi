@@ -155,6 +155,17 @@ struct ExtensionStream: Hashable {
     guard let title else { return nil }
     return servers.firstIndex { $0.title == title }
   }
+
+  /// Same server in the list of another episode: the exact title, else the only one with the same title apart from
+  /// its numbers (some sources write the episode or the size in it).
+  func similarIndex(_ title: String) -> Int? {
+    if let exact = rememberedIndex(title) { return exact }
+    func bare(_ text: String) -> String {
+      text.lowercased().replacingOccurrences(of: "[0-9]+([.,][0-9]+)?", with: "#", options: .regularExpression)
+    }
+    let matches = servers.indices.filter { bare(servers[$0].title) == bare(title) }
+    return matches.count == 1 ? matches[0] : nil
+  }
 }
 
 /// "Remember selection for this session" (common/modules/session.js `sessionServer`):
