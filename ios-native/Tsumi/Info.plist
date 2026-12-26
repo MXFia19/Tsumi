@@ -54,6 +54,8 @@
 	<string>Watch Together connects directly to the other people in your lobby, including devices on the same network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Watch Together voice chat uses the microphone while you are in voice.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Only used to keep downloads going in the background when you choose Location in the download settings. Your position is never kept or sent.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -62,6 +64,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 		<string>fetch</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>

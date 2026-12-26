@@ -364,6 +364,7 @@ enum PlayerOrientation {
 /// AVAudioSession `.playback`: sound with the silent switch on, background audio and Picture in Picture.
 enum PlayerAudioSession {
   static func activate() {
+    defer { Task { @MainActor in DownloadKeepAlive.shared.sessionChanged() } }
     // Watch Together voice owns the session (playAndRecord) while active; it restores this one when leaving.
     if W2GVoiceAudio.isActive { return }
     let session = AVAudioSession.sharedInstance()
@@ -377,6 +378,7 @@ enum PlayerAudioSession {
   }
 
   static func deactivate() {
+    defer { Task { @MainActor in DownloadKeepAlive.shared.sessionChanged() } }
     if W2GVoiceAudio.isActive { return }
     do {
       try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

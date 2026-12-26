@@ -141,6 +141,21 @@ Les titres suivis sont dans Downloads > **New Episodes** ; glisser une ligne pou
 - En temps normal, iOS continue les transferts.
 - Sur certaines installations, iOS ne laisse pas l'application lire les fichiers obtenus ainsi. Tsumi le détecte, affiche « Keep Tsumi open to download » et ne télécharge plus que lorsqu'elle est ouverte. L'écran reste alors allumé tant que la page Downloads est affichée.
 
+#### Continuer en arrière-plan
+
+**Continue in the Background** (Settings > App > Downloads, désactivé au départ) garde l'app active quand on la quitte, seulement s'il reste des téléchargements. Les liens des épisodes suivants sont alors trouvés sans attendre un réveil d'iOS.
+
+| Choix | Fonctionnement |
+|---|---|
+| Silent Sound | Un son vide tourne en boucle, mélangé au son des autres apps. Si un appel le coupe, l'app essaie de le relancer pendant quelques secondes |
+| Location | L'app demande la position, sans la lire, la garder ni l'envoyer. Un appel ne la coupe pas. Si l'autorisation est refusée, le son vide prend sa place |
+
+- Le démarrage se fait au moment où l'app quitte l'écran, car iOS refuse souvent plus tard. L'arrêt se fait au retour dans l'app ou à la fin des téléchargements.
+- Sans connexion, ou en attente du Wi-Fi, l'app reste active 10 minutes au plus.
+- La localisation utilise une précision de 100 m : depuis iOS 16.4, une demande moins précise peut être suspendue.
+- Balayer l'app vers le haut arrête tout. La batterie s'use un peu plus vite.
+- Apple réserve ces modes à d'autres usages : risque de refus sur l'App Store, sans effet sur un IPA installé soi-même.
+
 ### Lecture hors ligne
 
 - Un épisode téléchargé est toujours préféré, même avec internet, y compris pour « épisode suivant ».
@@ -157,6 +172,7 @@ Les titres suivis sont dans Downloads > **New Episodes** ; glisser une ligne pou
 |---|---|
 | `DownloadCenter.swift` | Cœur : file d'attente, transferts, reprises, fin, lecture locale ; `DownloadResolver` trouve le lien |
 | `DownloadSessions.swift` | Dossiers sur le disque, étiquettes des tâches, réception des événements d'iOS |
+| `DownloadKeepAlive.swift`, `DownloadKeepAliveLogic.swift` | App gardée active en arrière-plan pendant les téléchargements (son vide ou localisation) |
 | `DownloadParts.swift` | Fichier direct en morceaux de 16 Mo, puis assemblage (peut être interrompu) |
 | `DownloadHLS.swift` | Lecture des playlists HLS, choix qualité et son, détection DRM, playlists locales |
 | `DownloadLocalServer.swift` | Serveur interne qui relit les segments enregistrés |
@@ -234,6 +250,7 @@ L'identifiant d'un téléchargement a la forme `<titre>-s<saison>-e<épisode>`. 
 | `downloadQuality` | Qualité HLS : la plus haute (défaut), 1080, 720, 480, 360 ou la plus basse |
 | `downloadMaxConcurrent` | Téléchargements simultanés, 1 à 5 (2 par défaut) |
 | `downloadWifiOnly` | Pas de téléchargement en données mobiles (activé par défaut) |
+| `downloadKeepAlive` | Garde l'app active en arrière-plan : `off` (défaut), `sound` ou `location` |
 | `downloadCleanup` | Ménage : `never` (défaut), `watched` ou `keep3` |
 | `extensionFallback`, `extensionOrder` | Extensions de secours (activé par défaut) et leur ordre |
 | `defaultExtension`, `starredExtension` | Extension automatique, extension en tête des résultats |

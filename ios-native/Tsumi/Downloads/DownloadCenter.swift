@@ -107,6 +107,7 @@ final class DownloadCenter {
     }
     DownloadProgressQueue.shared.start()
     AutoDownload.shared.start()
+    DownloadKeepAlive.shared.start()
     observeConnection()
     // The segments still waiting start before the app is suspended (the session goes on without the app).
     backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
@@ -133,14 +134,19 @@ final class DownloadCenter {
   /// complete. The app downloads by itself from now on, which stops while it is closed or in the background.
   private func leaveBackgroundSession(_ error: Error) {
     guard !needsAppOpen else { return }
+    let keepsAwake = DownloadKeepAlive.shared.mode != .off
     AppLog.failure(.downloads, "The background downloads of iOS don't work on this install, the app downloads by itself", error)
     UserDefaults.standard.set(ShellAppInfo.version, forKey: Self.foregroundKey)
     useForegroundSession()
-    ServiceMessages.shared.post(.warning, "Keep Tsumi open to download", "iOS doesn't let this install download in the background.")
+    guard !keepsAwake else { return }
+    ServiceMessages.shared.post(.warning, "Keep Tsumi open to download", "iOS doesn't let this install download in the background. Settings > App > Downloads > Continue in the Background can help.")
   }
 
   /// In the background without the background session: a transfer started now would be cut by iOS.
-  private var waitsForApp: Bool { needsAppOpen && UIApplication.shared.applicationState == .background }
+  private var waitsForApp: Bool { needsAppOpen && !DownloadKeepAlive.shared.isActive && UIApplication.shared.applicationState == .background }
+
+  /// A download runs or waits its turn.
+  var hasWork: Bool { items.contains { $0.status.isRunning || $0.status == .queued } }
 
   /// Starts the queued downloads when the connection comes back, and follows Wi-Fi / mobile data and its setting.
   private func observeConnection() {

@@ -28,6 +28,7 @@ background session events), `HTTP.data` (file URLs), `Settings.swift` (`download
 | Separate audio rendition | local master + audio playlist | AVFoundation default rendition / local master (segments) | done |
 | HLS subtitle renditions (EXT-X-MEDIA SUBTITLES) | not saved | merged into one WebVTT file per track (`DownloadSubtitles`); encrypted or fMP4 ones are skipped | done (iOS only) |
 | Wi-Fi only (`downloadWifiOnly`, on by default), with a one-time override | - | `DownloadCenter.waitsForWiFi` / `allowMobileUntilWiFi` | iOS only |
+| App kept awake in the background while it downloads (`downloadKeepAlive`: off, sound, location) | - (keeps running) | `DownloadKeepAlive` | iOS only |
 | Watched episodes deleted (`downloadCleanup`: never, watched, keep3) | - | `DownloadCenter.cleanUpWatched` | iOS only |
 | Another extension when the source fails (`extensionFallback`) | - | `DownloadCenter.tryNextExtension` | iOS only |
 | New episodes of chosen titles downloaded on their own | - | `AutoDownload` | iOS only |

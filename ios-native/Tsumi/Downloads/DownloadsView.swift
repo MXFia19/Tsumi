@@ -33,7 +33,9 @@ struct DownloadsView: View {
       }
       if center.needsAppOpen && !pending.isEmpty {
         Section {
-          Label("Keep Tsumi open: iOS doesn't let this install download in the background. The screen stays on while this page is open.", systemImage: "iphone")
+          Label(DownloadKeepAlive.shared.mode == .off
+            ? "Keep Tsumi open: iOS doesn't let this install download in the background. The screen stays on while this page is open. Settings > App > Downloads > Continue in the Background can help."
+            : "You can leave Tsumi, but don't swipe it away: it stays awake until the downloads are over.", systemImage: "iphone")
             .font(.footnote)
             .foregroundStyle(.secondary)
         }
@@ -595,6 +597,15 @@ struct DownloadSettingsSection: View {
         description: "Nothing is downloaded on mobile data or a personal hotspot: the queue waits for Wi-Fi.",
         isOn: ShellBind.value(\.downloadWifiOnly)
       )
+      ShellSettingPicker(
+        title: "Continue in the Background",
+        description: DownloadKeepAlive.shared.locationDenied
+          ? "Location is off for Tsumi in the iPhone settings: the silent sound is used instead."
+          : "Keeps Tsumi awake after you leave it, only while downloads are left. Silent Sound asks for nothing; Location is not cut by calls, its position is never kept or sent. Both use more battery, and stop if you swipe Tsumi away.",
+        options: [ShellOption("off", "Off"), ShellOption("sound", "Silent Sound"), ShellOption("location", "Location")],
+        selection: ShellBind.value(\.downloadKeepAlive)
+      )
+      .onChange(of: AppSettings.shared.values.downloadKeepAlive) { _, _ in DownloadKeepAlive.shared.modeChanged() }
       ShellSettingPicker(
         title: "Download Quality",
         description: "Quality picked at first when the source offers several (HLS streams). Sources with a single quality are downloaded as they are.",

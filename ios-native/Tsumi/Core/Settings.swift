@@ -96,6 +96,7 @@ struct SettingsValues: Codable, Equatable {
   var downloadMaxConcurrent = 2      // simultaneous downloads (1-5)
   var downloadAsk = true             // download sheet: source, quality, audio
   var downloadWifiOnly = true        // no transfer on mobile data or a personal hotspot
+  var downloadKeepAlive = "off"      // off | sound | location: keeps the app awake in the background while it downloads
   var downloadCleanup = "never"      // never | watched | keep3: downloaded episodes deleted once watched
 
   // Subtitle appearance and streaming quality (iOS only: PlayerSubtitleStyle, PlayerQualityLimit)
@@ -130,7 +131,7 @@ struct SettingsValues: Codable, Equatable {
     case simklScrobble, simklScrobbleAnime, mdblistScrobble, mdblistScrobbleAnime
     case traktLibrary, simklLibrary, mdblistLibrary, libraryNotify, homeLibraryRows, homeForYouRows
     case queryComplexity, defaultExtension, starredExtension
-    case downloadQuality, downloadMaxConcurrent, downloadAsk, downloadWifiOnly, downloadCleanup
+    case downloadQuality, downloadMaxConcurrent, downloadAsk, downloadWifiOnly, downloadKeepAlive, downloadCleanup
     case extensionFallback, extensionOrder
     case subtitleSize, subtitleColor, subtitleBackground, subtitleHeight, subtitleOverrideStyled
     case streamQuality, streamQualityMobile, playerSwipeLevels
@@ -157,7 +158,7 @@ struct SettingsValues: Codable, Equatable {
       .simklScrobble, .simklScrobbleAnime, .mdblistScrobble, .mdblistScrobbleAnime,
       .traktLibrary, .simklLibrary, .mdblistLibrary, .libraryNotify, .homeLibraryRows, .homeForYouRows,
       .queryComplexity, .defaultExtension, .starredExtension,
-      .downloadQuality, .downloadMaxConcurrent, .downloadAsk, .downloadWifiOnly, .downloadCleanup,
+      .downloadQuality, .downloadMaxConcurrent, .downloadAsk, .downloadWifiOnly, .downloadKeepAlive, .downloadCleanup,
       .extensionFallback, .extensionOrder,
       .subtitleSize, .subtitleColor, .subtitleBackground, .subtitleHeight, .subtitleOverrideStyled,
       .streamQuality, .streamQualityMobile, .playerSwipeLevels
@@ -263,6 +264,7 @@ extension SettingsValues {
     if let concurrent = container.svcLossyInt(.downloadMaxConcurrent) { downloadMaxConcurrent = min(max(concurrent, 1), 5) }
     downloadAsk = container.svcLossyBool(.downloadAsk) ?? downloadAsk
     downloadWifiOnly = container.svcLossyBool(.downloadWifiOnly) ?? downloadWifiOnly
+    if let mode = container.settingsValue(String.self, .downloadKeepAlive), DownloadKeepAliveMode(rawValue: mode) != nil { downloadKeepAlive = mode }
     if let cleanup = container.settingsValue(String.self, .downloadCleanup), ["never", "watched", "keep3"].contains(cleanup) { downloadCleanup = cleanup }
 
     defaultExtension = container.settingsValue(String.self, .defaultExtension)
